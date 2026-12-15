@@ -36,10 +36,12 @@
 --   3) owner（postgres）保留执行权，函数仍以 SECURITY DEFINER 身份运行，行为不变。
 --
 -- 不通过时**显式失败**，绝不自动 DROP（架构师口径）：
---   * 情况 0｜`prosecdef=true` 但 `proconfig` 里没有固定 `search_path`
+--   * 情况 0｜`prosecdef=true` 但 `search_path` 未固定为 `pg_catalog`
 --     ⇒ 中止，并提示**另开 search_path 加固迁移**
 --       （`ALTER FUNCTION public.rls_auto_enable() SET search_path = pg_catalog;`）。
---       本迁移只收权、不改 proconfig；反之已有 `SET search_path = pg_catalog` 时原样保留。
+--       放行条件收紧为 `proconfig` 含 `search_path=pg_catalog` 或以 `pg_catalog` 开头
+--       （允许 `pg_catalog, pg_temp`）；`search_path=public, pg_catalog` 之类不放行。
+--       本迁移只收权、不改 proconfig；已满足条件时原样保留。
 --   * 情况 1｜pg_event_trigger 无引用（evtfoid 无匹配）
 --     ⇒ 前提不成立：它已不是事件触发器函数，可能是残留物。本迁移中止并提示另开
 --       DROP 迁移（草案已放在 p0/deferred/20261216000700_p0_rpc_rls_auto_enable_drop.sql）。
@@ -119,7 +121,11 @@ BEGIN
   SELECT prosecdef, proconfig INTO v_definer, v_proconfig FROM pg_proc WHERE oid = v_oid;
   v_has_sp := EXISTS (
     SELECT 1 FROM unnest(COALESCE(v_proconfig, ARRAY[]::text[])) AS c
-    WHERE c ILIKE 'search_path=%'
+    -- 收紧口径：必须是 search_path=pg_catalog…（允许 pg_catalog, pg_temp），
+    -- 只要 pg_catalog 不在首位（例如 search_path=public, pg_catalog）一律不放行；
+    -- 追加引号形态以兼容 SET search_path = "pg_catalog" 的存储方式。
+    WHERE c ILIKE 'search_path=pg_catalog%'
+       OR c ILIKE 'search_path="pg_catalog%'
   );
 
   SELECT string_agg(e.evtname, ', ' ORDER BY e.evtname), string_agg(e.evtname || ':' || e.evtenabled::text, ', ' ORDER BY e.evtname)
@@ -127,17 +133,19 @@ BEGIN
     FROM pg_event_trigger e
    WHERE e.evtfoid = v_oid;
 
-  RAISE NOTICE '[info] 目标=% security_definer=% search_path固定=% proconfig=% 事件触发器=%',
+  RAISE NOTICE '[info] 目标=% security_definer=% search_path固定为pg_catalog=% proconfig=% 事件触发器=%',
     format('public.%I(%s)', 'rls_auto_enable', pg_get_function_identity_arguments(v_oid)),
     v_definer, v_has_sp,
     COALESCE(array_to_string(v_proconfig, ', '), '(未设置)'),
     COALESCE(v_evt_state, '(无)');
 
-  -- 情况 0：SECURITY DEFINER 但 proconfig 未固定 search_path ⇒ 中止（本迁移不做加固）
+  -- 情况 0：SECURITY DEFINER 但 search_path 未固定为 pg_catalog ⇒ 中止（本迁移不做加固）
   IF v_definer AND NOT v_has_sp THEN
     RAISE EXCEPTION
-      '[abort] public.rls_auto_enable() 是 SECURITY DEFINER，但 proconfig 未固定 search_path（当前：%）。'
-      '本迁移只做收权，不做 search_path 加固；请另开 search_path 加固迁移'
+      '[abort] public.rls_auto_enable() 是 SECURITY DEFINER，但 proconfig 未把 search_path 固定为 pg_catalog'
+      '（当前：%）。放行条件仅为 search_path=pg_catalog 或以 pg_catalog 开头（允许 pg_catalog, pg_temp）；'
+      'search_path=public, pg_catalog 这类"pg_catalog 不在首位"的配置同样不放行。'
+      '本迁移只做收权、不做 search_path 加固；请另开加固迁移'
       '（ALTER FUNCTION public.rls_auto_enable() SET search_path = pg_catalog;）后再执行本迁移。',
       COALESCE(array_to_string(v_proconfig, ', '), '(未设置)');
   END IF;
