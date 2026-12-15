@@ -5,6 +5,22 @@ import type { SchoolScore } from './dataUtils';
 import { getUniversityLevel, getUniversityNature } from '../data/universityLevels';
 import { ADMISSION_YEARS } from '../config/examYearConfig';
 
+// 批次口径唯一归一映射：
+// 入库 SQL 历史上写的是「本科批」，而建表默认值与前端过滤条件用的是「本科普通批」。
+// 两种写法指向同一批次，必须在这里统一成 canonical 值，否则云端数据会被整批过滤掉。
+const CANONICAL_BATCH_TYPE = '本科普通批';
+
+const BATCH_TYPE_ALIASES: Record<string, string> = {
+  [CANONICAL_BATCH_TYPE]: CANONICAL_BATCH_TYPE,
+  本科批: CANONICAL_BATCH_TYPE,
+};
+
+// 返回 canonical 批次；未知批次（含空值、提前批/专项批等）返回 null，由调用方告警并计数。
+function normalizeBatchType(rawBatchType: string | null | undefined): string | null {
+  const key = (rawBatchType ?? '').trim();
+  return BATCH_TYPE_ALIASES[key] ?? null;
+}
+
 function extractSchoolNameKey(schoolName: string): string {
   const cleaned = schoolName.replace(/\(\d+\)/g, '').replace(/（\d+）/g, '').trim();
   return cleaned;
@@ -54,6 +70,9 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
   // 记录每年实际取到的记录数，用来判断“最近招生年”：
   // 2026 投档线尚未入库时自动回退到 2025，避免把在招专业组全部剔除。
   const yearRecordCount: Map<number, number> = new Map();
+  // 批次口径统计：用于控制台输出批次分布摘要，以及未知批次告警
+  const batchCounts: Map<string, number> = new Map();
+  let unknownBatchCount = 0;
 
   for (const year of ADMISSION_YEARS) {
     let scores: AdmissionScore[] = [];
@@ -73,8 +92,16 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
       
       if (score.province !== province) continue;
       
-      // 只取本科普通批，提前批/专项批的投档线与普通志愿不可直接比较
-      if (score.batch_type !== '本科普通批') continue;
+      // 只取本科普通批，提前批/专项批的投档线与普通志愿不可直接比较。
+      // 注意：这里必须走归一映射，库里同时存在「本科批」与「本科普通批」两种写法。
+      const rawBatchType = (score.batch_type ?? '').trim();
+      batchCounts.set(rawBatchType || '（空）', (batchCounts.get(rawBatchType || '（空）') ?? 0) + 1);
+
+      const canonicalBatchType = normalizeBatchType(rawBatchType);
+      if (canonicalBatchType === null) {
+        unknownBatchCount++;
+        continue;
+      }
       
       const schoolKey = extractSchoolNameKey(score.school_name);
       const groupNumber = score.group_number
@@ -121,6 +148,28 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
     }
   }
   
+  const batchDistribution = [...batchCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([batchType, count]) => `${batchType}=${count}`)
+    .join('，') || '无记录';
+
+  // 批次分布摘要：排查云端“有数据但加载为 0”的批次口径问题时直接看这一行
+  console.info(`[batch_type] ${province} 批次分布：${batchDistribution}；归一为「${CANONICAL_BATCH_TYPE}」后专业组数：${result.size}`);
+
+  if (unknownBatchCount > 0) {
+    console.warn(
+      `[batch_type] ${province} 有 ${unknownBatchCount} 条记录的批次不在已知口径内（本科批 / ${CANONICAL_BATCH_TYPE}），已忽略`
+    );
+  }
+
+  if (result.size === 0) {
+    // 明确告警，避免“整批被过滤”被当成“库里没数据”而静默回退静态数据
+    console.warn(
+      `[batch_type] ${province} 归一化后无可用的「${CANONICAL_BATCH_TYPE}」投档记录，批次分布：${batchDistribution}。` +
+      `请检查数据导入的 batch_type 口径，勿直接当作无数据处理`
+    );
+  }
+
   if (import.meta.env.DEV) console.log(`[DEBUG] admission_scores聚合后专业组数: ${result.size}`);
 
   // 只保留最近一个有投档数据的年份仍在招生的专业组：
