@@ -59,6 +59,8 @@ src/
 依赖方向：`pages → store → utils → services → lib/supabase`。
 **问题**：`pages` 直接 import `services` 和 `data`（[HomePage.tsx#L19](file:///workspace/HNGK2026-ssgala9x/src/pages/HomePage.tsx#L19)、[AnalysisPage.tsx#L9](file:///workspace/HNGK2026-ssgala9x/src/pages/AnalysisPage.tsx#L9)、[MajorScorePage.tsx#L9](file:///workspace/HNGK2026-ssgala9x/src/pages/MajorScorePage.tsx#L9)），`utils` 反向依赖 `services`，形成「UI 直接拼 SQL 查询」的越层；`store` 反向 import `data` 与 `utils`。没有真正的领域层。
 
+> 逐层走查（四条核心链路到文件与行号、依赖违规 V1–V6、16 个可拆分点、uicraft 审计量表）见配套文档：[code-map-2026-12.md](./code-map-2026-12.md)。
+
 ### 1.2 核心链路（首页输入 → 结果页）
 
 ```
