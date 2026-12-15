@@ -1,0 +1,36 @@
+{
+  "source": "src/data/schoolData.ts",
+  "entries": 5262,
+  "uniqueNormalizedSchools": 959,
+  "nonNullScoreRowsByYear": {
+    "2023": 2681,
+    "2024": 432,
+    "2025": 2391,
+    "2026": 0
+  },
+  "allScoresNullEntries": 6,
+  "hasScore2026Field": false,
+  "hasBatchType": false,
+  "hasGroupNumber": false,
+  "regionCounts": {
+    "海南": 5262
+  },
+  "provinceCounts": {
+    "海南": 5136,
+    "陕西": 33,
+    "河南": 23,
+    "江苏": 19,
+    "广东": 13,
+    "四川": 12,
+    "甘肃": 6,
+    "山西": 6,
+    "浙江": 4,
+    "天津": 4
+  },
+  "notes": [
+    "静态文件的 province 是院校所在地，region 才是招生省份；数据库 province 表示招生省份，二者不可直接相加。",
+    "静态文件无 batch_type / group_number 字段，无法复现应用的批次过滤与专业组键。",
+    "静态文件注释覆盖 2023-2025，无 score2026 字段；数据库覆盖 2023-2026。",
+    "静态条目是跨年合并后的专业组快照，包含已停招组；数据库 A 是最近招生年在招组，口径不可直接比。"
+  ]
+}
