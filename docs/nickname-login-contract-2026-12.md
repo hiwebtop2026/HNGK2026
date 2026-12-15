@@ -496,7 +496,7 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
 | G4 | 客户端 IP 头实测 | 在 Supabase 平台侧确认 `cf-connecting-ip` / `x-real-ip` **由网关覆盖写入**（客户端伪造被覆盖）；记录实测值 | 两次 `curl`（伪造头 vs 不伪造）的对照输出 | 架构师 |
 | G5 | XFF 兜底可用性 | **若两个平台头都不存在**（G4 证明未被注入），则 `x-forwarded-for` 末项**不可信，不得上线**；必须先确认平台注入头或改为其他可信来源 | G4 结论 + 显式签字 | 架构师 |
 | G6 | `config.toml` 与 linked project 对齐 | `supabase/config.toml` 的 `project_id` 与 `supabase/.temp/project-ref`（`supabase link` 结果）/ 实际 project ref **一致**；`[functions.nickname-login].verify_jwt = false`、`[functions.send-otp].verify_jwt = true` | `supabase projects list` + `cat supabase/.temp/project-ref` 输出 | 开发工程师 |
-| G7 | 网关鉴权抽查 | 不带 `Authorization` 的 `POST /functions/v1/nickname-login` 返回函数业务码（400/401），不是网关 401；`send-otp` 仍是网关 401 | 两条 `curl -i` 输出 | 开发工程师 |
+| G7 | 网关鉴权抽查 | 不带 `Authorization` 的 `POST /functions/v1/nickname-login` 返回函数业务码（400/401），不是网关 401；`send-otp` 返回 **404 `NOT_DEPLOYED`** 即通过（死代码不部署，**不要求 401**），其 `verify_jwt = true` 以 `config.toml` 为配置证据 | 一条 `curl -i` + `config.toml` 两段原文 | 开发工程师 |
 
 **判定**：G1–G7 任一条未通过或未留证据 → **不得发布前端**（不得进入 T0）。
 
@@ -524,6 +524,29 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
 > 为什么把 G3 提前到发布之前：若先发页面再校准，等于拿线上考生当样本，
 > 且未校准的 floor 会直接影响「昵称是否存在」的时延差，正是要消除的信号。
 > 调试期直连 EF 跑完 50 组，发布时 floor 已是定值。
+
+## 2.9 生产 Origin 与 `send-otp` 口径（2026-12-16 架构师定稿）
+
+**生产 Origin（固定值）**：`https://hiwebtop2026.github.io`
+
+- 已在 `ALLOWED_ORIGINS` 白名单内，用户实测已返回 ACAO → **不改代码、不重新部署**；
+- Dashboard Secrets 应保持：`ALLOWED_ORIGINS=https://hiwebtop2026.github.io`
+  （本地开发可另加 `http://localhost:5173,http://127.0.0.1:5173`）；
+- **只有更换自定义域名时**才补 allowlist，且必须**重新部署**函数才生效。
+
+**`send-otp`**：
+
+- 当前为死代码（前端无调用点），**不部署**；线上 `404` 记为 `NOT_DEPLOYED`，属正常，**不要求 401**；
+- 「`verify_jwt = true`」是**配置事实**，证据取 `supabase/config.toml`，不取线上响应；
+- 未来若要启用，**另开部署项**，并在 Dashboard 保持 **Enforce JWT verification 开启**。
+
+**B1 合并门（唯一）**：昵称重复审计。
+
+- 执行 `supabase/preflight/20261216_nickname_consistency_audit.sql`，回传 **D 段 JSON**；
+- `cross_source_duplicates = 0` 且 `profile_metadata_mismatch = 0` 才可合并；
+- 有重复 → 按 fail-closed 处理（`resolve_email_by_nickname` 对该昵称返回 NULL，调用方统一 `AUTH_FAILED`）
+  并记录；处理完复跑审计直至归零。
+- 其余门禁（G1–G7、M1–M4）属**上线门禁**，不阻塞合并。
 
 ---
 
