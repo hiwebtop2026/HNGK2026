@@ -20,22 +20,12 @@ CREATE INDEX IF NOT EXISTS idx_usage_logs_user_id ON usage_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_usage_logs_action ON usage_logs(action);
 CREATE INDEX IF NOT EXISTS idx_usage_logs_created_at ON usage_logs(created_at DESC);
 
--- 3. 启用 RLS（行级安全）
-ALTER TABLE usage_logs ENABLE ROW LEVEL SECURITY;
-
--- 4. 创建策略：用户只能查看自己的记录
-DROP POLICY IF EXISTS "Users can view own usage logs" ON usage_logs;
-CREATE POLICY "Users can view own usage logs"
-  ON usage_logs
-  FOR SELECT
-  USING (auth.uid() = user_id);
-
--- 5. 创建策略：用户可以插入自己的使用记录
-DROP POLICY IF EXISTS "Users can insert own usage logs" ON usage_logs;
-CREATE POLICY "Users can insert own usage logs"
-  ON usage_logs
-  FOR INSERT
-  WITH CHECK (auth.uid() = user_id);
+-- 3. RLS（行级安全）
+-- 本文件只负责建表与索引，不再声明 RLS。
+-- RLS 统一由唯一真源启用与配置：
+--     supabase/migrations/20261215000000_rls_single_source.sql
+-- usage_logs 的策略：本人可 INSERT 自己的日志、可 SELECT 自己的日志，
+-- 不允许 UPDATE / DELETE，也不允许跨用户访问。
 
 -- ========================================
 -- 常用查询示例（在 SQL Editor 中执行）

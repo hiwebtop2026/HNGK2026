@@ -32,16 +32,11 @@ CREATE INDEX IF NOT EXISTS idx_major_scores_year ON major_scores(year);
 CREATE INDEX IF NOT EXISTS idx_major_scores_province ON major_scores(province);
 CREATE INDEX IF NOT EXISTS idx_major_scores_major_name ON major_scores(major_name);
 
--- 3. 禁用 RLS（行级安全）
--- 与 admission_scores、subject_requirements 表保持一致，允许数据导入
--- 注意：该表存储公开的分数线数据（非用户私有数据），禁用 RLS 安全
-ALTER TABLE major_scores DISABLE ROW LEVEL SECURITY;
-
--- 4. 清理旧策略（如果之前创建过）
-DROP POLICY IF EXISTS "Allow public read major_scores" ON major_scores;
-DROP POLICY IF EXISTS "Allow authenticated insert major_scores" ON major_scores;
-DROP POLICY IF EXISTS "Allow authenticated update major_scores" ON major_scores;
-DROP POLICY IF EXISTS "Allow admin delete major_scores" ON major_scores;
+-- 3. RLS（行级安全）
+-- 本文件只负责建表与索引，不再声明 RLS。
+-- RLS 统一由唯一真源启用与配置：
+--     supabase/migrations/20261215000000_rls_single_source.sql
+-- 该表为公开参考数据：仅开放 SELECT，写入只允许 service_role。
 
 -- 8. 创建更新触发器
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -86,10 +81,8 @@ CREATE INDEX IF NOT EXISTS idx_score_distribution_score ON score_distribution(sc
 CREATE INDEX IF NOT EXISTS idx_score_distribution_rank ON score_distribution(rank);
 CREATE INDEX IF NOT EXISTS idx_score_distribution_category ON score_distribution(category);
 
-ALTER TABLE score_distribution DISABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "Allow public read score_distribution" ON score_distribution;
-DROP POLICY IF EXISTS "Allow authenticated insert score_distribution" ON score_distribution;
+-- RLS 统一由 supabase/migrations/20261215000000_rls_single_source.sql 配置：
+-- 本表仅开放 SELECT，写入只允许 service_role。
 
 -- ========================================
 -- 院校基础信息表（school_info）
@@ -117,10 +110,8 @@ CREATE INDEX IF NOT EXISTS idx_school_info_province ON school_info(province);
 CREATE INDEX IF NOT EXISTS idx_school_info_level ON school_info(level);
 CREATE INDEX IF NOT EXISTS idx_school_info_nature ON school_info(nature);
 
-ALTER TABLE school_info DISABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "Allow public read school_info" ON school_info;
-DROP POLICY IF EXISTS "Allow authenticated insert school_info" ON school_info;
+-- RLS 统一由 supabase/migrations/20261215000000_rls_single_source.sql 配置：
+-- 本表仅开放 SELECT，写入只允许 service_role。
 
 DROP TRIGGER IF EXISTS update_school_info_updated_at ON school_info;
 CREATE TRIGGER update_school_info_updated_at

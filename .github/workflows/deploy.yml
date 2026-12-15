@@ -37,8 +37,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_RESEND_API_KEY: ${{ secrets.VITE_RESEND_API_KEY }}
-          VITE_RESEND_FROM_EMAIL: ${{ secrets.VITE_RESEND_FROM_EMAIL }}
+          # 注意：VITE_ 前缀变量会被 Vite 内联进客户端产物，只能放公开值。
+          # service_role / 邮件服务(SendGrid、Resend)等密钥一律不得在此注入。
 
       - name: Deploy to gh-pages
         uses: peaceiris/actions-gh-pages@v4

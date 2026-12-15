@@ -1,6 +1,9 @@
--- ⚠️ 历史脚本，勿直接执行！本脚本会禁用 RLS，导致数据库可被任意读写。
--- RLS 策略已更新，如需修复请使用 security_fix_rls.sql
-ALTER TABLE score_distribution DISABLE ROW LEVEL SECURITY;
-ALTER TABLE admission_scores DISABLE ROW LEVEL SECURITY;
-ALTER TABLE major_scores DISABLE ROW LEVEL SECURITY;
-ALTER TABLE subject_requirements DISABLE ROW LEVEL SECURITY;
+-- ============================================================
+-- 【已废弃 · 不含可执行语句】
+-- ============================================================
+-- 历史脚本曾 DISABLE ROW LEVEL SECURITY，会让 anon key 直接读写这批业务表。
+-- 该配置属于高危，已从仓库中移除，请勿恢复。
+--
+-- RLS 策略唯一真源：
+--     supabase/migrations/20261215000000_rls_single_source.sql
+-- ============================================================

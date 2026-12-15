@@ -137,7 +137,6 @@ FROM (
 ) t
 WHERE score_2023 IS NOT NULL OR score_2024 IS NOT NULL OR score_2025 IS NOT NULL;
 
--- 授权访问（根据Supabase配置调整）
--- ALTER TABLE admission_scores ENABLE ROW Level Security;
--- CREATE POLICY "公开读取投档分数线数据" ON admission_scores FOR SELECT USING (true);
--- CREATE POLICY "允许匿名插入数据" ON admission_scores FOR INSERT WITH CHECK (true);
+-- 授权访问：RLS 统一由 supabase/migrations/20261215000000_rls_single_source.sql
+-- 启用与配置（本表仅开放 SELECT，写入只允许 service_role）。
+-- 不要在此文件恢复任何 INSERT/UPDATE/DELETE 策略。

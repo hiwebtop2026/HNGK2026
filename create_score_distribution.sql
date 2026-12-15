@@ -39,7 +39,9 @@ FROM score_distribution
 GROUP BY province, year
 ORDER BY province, year DESC;
 
--- 5. 验证表结构
+-- 注意：视图的访问控制在 supabase/migrations/20261215000000_rls_single_source.sql
+-- 中统一设置（security_invoker = true，使视图继承基表 RLS）。
+-- PostgreSQL 不支持对视图执行 ENABLE ROW LEVEL SECURITY，请勿在视图上加策略。
 SELECT column_name, data_type, column_default 
 FROM information_schema.columns 
 WHERE table_name = 'score_distribution' 

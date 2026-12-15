@@ -63,31 +63,9 @@ CREATE INDEX idx_major_scores_school_name ON major_scores(school_name);
 CREATE INDEX idx_major_scores_major_name ON major_scores(major_name);
 CREATE INDEX idx_major_scores_year ON major_scores(year);
 
--- 启用 RLS
-ALTER TABLE major_scores ENABLE ROW LEVEL SECURITY;
-
--- 策略：所有用户可以查看
-DROP POLICY IF EXISTS "Users can view all major scores" ON major_scores;
-CREATE POLICY "Users can view all major scores"
-  ON major_scores
-  FOR SELECT
-  TO authenticated, anon
-  USING (true);
-
--- 策略：认证用户可以插入/更新
-DROP POLICY IF EXISTS "Authenticated users can insert major scores" ON major_scores;
-CREATE POLICY "Authenticated users can insert major scores"
-  ON major_scores
-  FOR INSERT
-  TO authenticated
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "Authenticated users can update major scores" ON major_scores;
-CREATE POLICY "Authenticated users can update major scores"
-  ON major_scores
-  FOR UPDATE
-  TO authenticated
-  USING (true);
+-- RLS 策略不在此生成：统一由 supabase/migrations/20261215000000_rls_single_source.sql
+-- 配置（公开表仅 SELECT，写入只允许 service_role）。
+-- 历史版本这里生成过 authenticated 的 INSERT/UPDATE 开放策略，已移除。
 
 -- ========================================
 -- 院校专业分数线数据

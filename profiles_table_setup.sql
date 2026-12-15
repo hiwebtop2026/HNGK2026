@@ -17,26 +17,12 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE INDEX IF NOT EXISTS idx_profiles_nickname ON profiles(nickname);
 CREATE INDEX IF NOT EXISTS idx_profiles_email ON profiles(email);
 
--- 3. 启用 RLS（行级安全）
-ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
-
--- 4. 删除旧策略
-DROP POLICY IF EXISTS "Anyone can read profile by nickname" ON profiles;
-DROP POLICY IF EXISTS "Users can view own profile" ON profiles;
-DROP POLICY IF EXISTS "Users can update own profile" ON profiles;
-
--- 5. 创建策略：用户可以查看自己的资料
-CREATE POLICY "Users can view own profile"
-  ON profiles
-  FOR SELECT
-  USING (auth.uid() = id);
-
--- 6. 创建策略：用户可以更新自己的资料
-CREATE POLICY "Users can update own profile"
-  ON profiles
-  FOR UPDATE
-  USING (auth.uid() = id)
-  WITH CHECK (auth.uid() = id);
+-- 3. RLS（行级安全）
+-- 本文件只负责建表、索引、昵称查询函数与注册触发器，不再声明 RLS。
+-- RLS 统一由唯一真源启用与配置：
+--     supabase/migrations/20261215000000_rls_single_source.sql
+-- profiles 的策略：本人可 SELECT / UPDATE 自己的资料；
+-- 注册建档由下面的 SECURITY DEFINER 触发器完成（可绕过 RLS）。
 
 -- 7. 创建安全的昵称查询函数（用于昵称登录）
 -- 使用 SECURITY DEFINER 允许匿名用户查询邮箱，但只能按昵称精确查询

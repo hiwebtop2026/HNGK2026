@@ -119,7 +119,7 @@ function getTotalCandidates(province: string): number {
   return PROVINCE_TOTAL_CANDIDATES[province] || 70000;
 }
 
-function getBatchLine(province: string, year: number, _subject: number): number | null {
+function getBatchLine(province: string, year: number): number | null {
   return PROVINCE_BATCH_LINES[province]?.[year] ?? null;
 }
 
@@ -792,7 +792,7 @@ export async function filterSchoolsWithMajors(
   
   // 只有用户明确选择了专业/排除了专业时才需要全量专业分数线数据。
   // 此前无条件拉取全省 1.7 万条专业记录（约 36 次分页请求），是生成方案缓慢的主要原因。
-  let schoolsWithValidMajors = new Set<string>();
+  const schoolsWithValidMajors = new Set<string>();
   
   if (selectedMajors.length > 0 || excludedMajors.length > 0) {
     const allProvinceMajors = await majorScoreService.getByProvince(province);
@@ -956,7 +956,7 @@ export async function filterSchoolsWithMajors(
   
   const withRankAnalysis = sorted.map(s => {
     const rankAnalysis = buildRankAnalysis(baseScore, s.refScore, distribution, province);
-    const batchLine = getBatchLine(province, REFERENCE_YEAR, s.subject);
+    const batchLine = getBatchLine(province, REFERENCE_YEAR);
     const probResult = calculateComprehensiveAdmissionProbability(
       baseScore,
       s.refScore,

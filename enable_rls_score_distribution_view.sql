@@ -1,18 +1,16 @@
--- ⚠️ 历史脚本，RLS 策略已更新，如需修复请使用 security_fix_rls.sql
--- ============================================
--- 启用score_distribution_stats视图的RLS策略
--- 允许匿名用户查询数据（前端读取统计信息）
--- ============================================
-
--- 1. 为视图启用行级安全
-ALTER VIEW score_distribution_stats ENABLE ROW LEVEL SECURITY;
-
--- 2. 创建策略：允许所有人查询（SELECT）
-CREATE POLICY "允许公开查询一分一段表统计" ON score_distribution_stats
-    FOR SELECT
-    USING (true);
-
--- 3. 验证策略
-SELECT tablename, policyname, cmd, roles, qual, with_check 
-FROM pg_policies 
-WHERE tablename = 'score_distribution_stats';
+-- ============================================================
+-- 【已废弃 · 不含可执行语句】
+-- ============================================================
+-- 历史脚本包含：
+--     ALTER VIEW score_distribution_stats ENABLE ROW LEVEL SECURITY;
+--     CREATE POLICY ... ON score_distribution_stats FOR SELECT USING (true);
+--
+-- PostgreSQL 不支持对视图执行 ENABLE ROW LEVEL SECURITY，上面的语句在
+-- Supabase（PG 15+）上必然报错，因此该脚本从来无法真正加固视图。
+--
+-- 现在的正确做法（已落入唯一真源）：
+--     视图以调用者权限执行，继承基表 RLS：
+--     ALTER VIEW public.score_distribution_stats SET (security_invoker = true);
+--
+-- 唯一真源：supabase/migrations/20261215000000_rls_single_source.sql
+-- ============================================================
