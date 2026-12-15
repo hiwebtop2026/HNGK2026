@@ -1,0 +1,17 @@
+# ============================================================
+# Supabase CLI 项目配置
+# ============================================================
+# 目的：把 Edge Function 的网关鉴权（verify_jwt）从「部署命令临时参数」
+# 改为仓库内可评审的显式声明，避免部署时漏配造成默认值漂移。
+#
+# 口径：
+#   * 本文件只声明 send-otp，且只声明 verify_jwt = true（保持原有线上行为）；
+#     send-otp 目前是无业务调用方的死代码，网关层仍要求 JWT。
+#   * 不包含 nickname-login 的配置：其 verify_jwt = false 属 B1（PR #11）范围，
+#     不并入本 PR；在该 PR 合并前仍以部署命令 --no-verify-jwt 控制。
+#   * 不提交 project_id / 项目 ref / 任何密钥或环境变量；目标项目由
+#     `supabase link` 或 `supabase ... --project-ref <ref>` 显式指定。
+
+[functions.send-otp]
+enabled = true
+verify_jwt = true
