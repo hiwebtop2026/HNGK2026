@@ -1,6 +1,6 @@
 # B1「昵称密码登录」接口契约（v2.1）
 
-- 文档版本：2026-12-16 / v2.1（架构师评审打回后的修订版）
+- 文档版本：2026-12-16 / v2.3（上游超时 + 请求级总兜底 + 配置 fail-fast）
 - 状态：**已在 `feature/p2-b1-nickname-login` 实现**（未合并、未部署、未推 main）
 - 范围：B1 = 新建 Edge Function `nickname-login`（昵称 + 密码进，session 出）；
   `send-otp` 保持死代码不动；`c28af01` 回退（本分支不含该提交）。
@@ -8,6 +8,25 @@
   《安全修复可评审方案（P2 / P1）》§1.5。
 - 硬约束：`service_role` 只出现在 Edge Function（服务端）；客户端只持
   `VITE_SUPABASE_ANON_KEY`；本文不含任何密钥。
+
+## v2.3 相对 v2.2 的变更摘要（线上挂死修复）
+
+| # | 变更 | 位置 |
+|---|---|---|
+| J | 所有上游调用（GoTrue 密码授权、限频表读写、`resolve_email_by_nickname` RPC、profiles 查询）统一经 `createTimeoutFetch` 加 **5 000 ms** 超时；禁止业务分支直接调 `fetch` | §1.5 |
+| K | 请求级 **15 000 ms** 总兜底（`Promise.race`），超时 `504 UPSTREAM_TIMEOUT`，响应仍带 CORS 头与 `Cache-Control: no-store` | §1.5 |
+| L | 入口 **fail-fast**：`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` 缺失直接 500 `INTERNAL`，不读 body、不发上游请求 | §1.5 |
+| M | 新增错误码 `504 UPSTREAM_TIMEOUT`，客户端映射「登录服务响应超时，请稍后再试」；GoTrue 超时归 `502 UPSTREAM_ERROR` | §1.5、§1.11.3 |
+
+## v2.2 相对 v2.1 的变更摘要（复核补充）
+
+| # | 变更 | 位置 |
+|---|---|---|
+| E | 门禁拆两段：**pre-deploy G1–G7**（全部在前端发布前通过）与 **post-deploy M1–M4**（监控/回滚触发，**不是上线门禁**）；原 G8 日志抽查改为 M1 | §2.7 |
+| F | **G3 校准前移到发布前端之前**：先直连 EF、用 `config.ts` 里的初始值（400 ms）跑 50 组，达标后把最终值写回**代码常量** `AUTH_FAILED_FLOOR_MS` 并重新部署函数，再发布前端 | §1.6、§2.7.1、§2.8 |
+| G | **T0+7 无条件撤权**：不因流量数据缺失 / 旧 bundle 占比 / 回滚开关状态而延期；「回滚能力下线」降级为 T0+7 前**应完成的目标**；撤权后回滚只走新 EF 与新迁移 | §1.10、§4.1、§4.2 |
+| H | 校准样本量三处统一为 **50 组**（契约 §1.6/§4.4、部署清单 G3、PR 描述） | §1.6、§4.4 |
+| I | 修正迁移 ② 注释字面量语法（`COMMENT ON ... IS 'a'\|\|'b'` 非法，改为单个字面量） | `20261216000100_auth_login_attempts.sql` |
 
 ## v2.1 相对 v2 的变更摘要（评审打回项）
 
@@ -148,8 +167,14 @@ DTO 只允许 `id` 与 `nickname`。
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | 请求参数有误 | `Content-Type` 不含 `application/json` |
 | 429 | `RATE_LIMITED` | 请求过于频繁，请稍后再试 | 命中 §1.7 任一窗口；或 GoTrue 返回 429（`retry_after` 取上游 `Retry-After`，缺省 60） |
 | 500 | `INTERNAL` | 服务器繁忙，请稍后再试 | 未捕获异常 / 限频存储不可用（fail-closed）/ 运行时密钥缺失 / 请求 ID 生成失败 |
-| 502 | `UPSTREAM_ERROR` | 登录服务暂不可用，请稍后再试 | GoTrue 5xx、网络错误、响应非 JSON / 字段缺失 |
+| 502 | `UPSTREAM_ERROR` | 登录服务暂不可用，请稍后再试 | GoTrue 5xx、网络错误、GoTrue 单次调用超时（5s）、响应非 JSON / 字段缺失 |
 | 503 | `NICKNAME_LOGIN_DISABLED` | 昵称登录暂不可用，请使用邮箱登录 | 服务端回滚开关 `NICKNAME_LOGIN_MODE=legacy` |
+| 504 | `UPSTREAM_TIMEOUT` | 登录服务响应超时，请稍后再试 | 昵称解析 RPC 或限频表单次调用超时（5s）；或请求级总兜底超时（15s） |
+
+**超时预算（v2.3）**：所有上游调用统一经 `fetchWithTimeout`（`createTimeoutFetch`，`AbortSignal` + 独立超时 reject 双保险），
+单次 **5 000 ms**；请求级再套 **15 000 ms** 总兜底（`Promise.race`），超时返回 504 且仍带 CORS 头与 `Cache-Control: no-store`。
+入口在读到 `Origin` 后立即校验 `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`，缺失直接 500 `INTERNAL`，
+**不发任何上游请求**（避免请求打到空 URL 上挂死，客户端只看到「一直转圈」）。
 
 刻意不设：`404 USER_NOT_FOUND`、`409 NICKNAME_NOT_REGISTERED`、`401 INVALID_PASSWORD`
 ——任何形态都会恢复枚举能力。「邮箱未验证」「账号禁用」不单独出码，只在日志里以
@@ -265,7 +290,12 @@ DTO 只允许 `id` 与 `nickname`。
 
 - 两级联动：客户端收到 `NICKNAME_LOGIN_DISABLED` 且自身模式非 `legacy` 时，
   **同一次点击内**自动降级旧路径重试一次。
-- 回滚 = 恢复旧路径，因此**撤权必须晚于回滚能力下线**。
+- 回滚能力与撤权的关系（**v2.2 修订**）：
+  - **撤权不受回滚能力约束**：T0+7 无条件撤权，不因「旧路径仍可用」而延期；
+  - 「旧 bundle 占比 < 0.5%」「回滚开关 B 下线」是**应在 T0+7 之前完成的目标**，
+    不是撤权的前置条件；到点未完成也照撤，未完成部分转为撤权后的收尾项；
+  - 撤权后**回滚只走新链路**：EF `NICKNAME_LOGIN_MODE` 开关 + 新迁移，
+    不再依赖旧 RPC（详见 §4.1、§4.2）。
 
 ## 1.11 客户端接入点
 
@@ -451,19 +481,33 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
 
 > 这些门禁**不阻塞合并**，但阻塞**上线**。每条都要留档（截图 / 命令输出 / 记录链接），
 > 存档位置由架构师指定；缺证据视为未通过。
+>
+> **v2.2 起拆成两段**：① **pre-deploy 门禁 G1–G7**，必须在前端发布（T0）**之前**全部通过；
+> ② **post-deploy 监控与回滚触发 M1–M4**，属于上线后的运营观测，**不是上线门禁**，
+> 只用于驱动「提前撤权 / abuse 立即撤权 / 回滚」。
+
+### 2.7.1 pre-deploy 门禁（前端发布前必须全部通过）
 
 | # | 门禁 | 判定标准 | 证据形式 | owner |
 |---|---|---|---|---|
-| G1 | 迁移前置 preflight | §2.6 脚本输出 `PREFLIGHT PASSED` | 命令输出 | 开发工程师 |
+| G1 | 迁移前置 preflight | `preflight/20261216_nickname_lookup_preflight.sql` 输出 `PREFLIGHT PASSED` | 命令输出 | 开发工程师 |
 | G2 | 迁移执行 | 两个迁移均执行成功，且迁移日志中出现 `RAISE NOTICE nickname_lookup: ...` 与 `去重语义回归通过` | 迁移日志 | 开发工程师 |
-| G3 | 固定延迟校准 | **50 组对照样本**（不存在 25 / 密码错 25），接近生产负载（并发 ≥ 10、同区域、同实例规格）；**p95 差 < 100 ms** 且 p50 差 < 50 ms；否则上调常量重测 | 样本原始数据 + p50/p95 计算表（回填 §4.4） | 开发工程师 |
+| G3 | 固定延迟校准（**发布前**） | **50 组**对照样本（不存在 25 / 密码错 25），**在前端发布前直接压 EF**（`curl` 直连 `functions/v1/nickname-login`，不经过页面）；先用 `config.ts` 里的初始值 400 ms 测量，达标后把最终值写回**代码常量** `AUTH_FAILED_FLOOR_MS` 并重新部署函数（**常量不是 secret**，只能改代码重部），再发布前端；接近生产负载（并发 ≥ 10、同区域、同实例规格）；**p95 差 < 100 ms** 且 p50 差 < 50 ms；否则上调常量重测 | 样本原始数据 + p50/p95 计算表（回填 §4.4）+ 常量变更的 commit / 部署记录 | 开发工程师 |
 | G4 | 客户端 IP 头实测 | 在 Supabase 平台侧确认 `cf-connecting-ip` / `x-real-ip` **由网关覆盖写入**（客户端伪造被覆盖）；记录实测值 | 两次 `curl`（伪造头 vs 不伪造）的对照输出 | 架构师 |
 | G5 | XFF 兜底可用性 | **若两个平台头都不存在**（G4 证明未被注入），则 `x-forwarded-for` 末项**不可信，不得上线**；必须先确认平台注入头或改为其他可信来源 | G4 结论 + 显式签字 | 架构师 |
 | G6 | `config.toml` 与 linked project 对齐 | `supabase/config.toml` 的 `project_id` 与 `supabase/.temp/project-ref`（`supabase link` 结果）/ 实际 project ref **一致**；`[functions.nickname-login].verify_jwt = false`、`[functions.send-otp].verify_jwt = true` | `supabase projects list` + `cat supabase/.temp/project-ref` 输出 | 开发工程师 |
 | G7 | 网关鉴权抽查 | 不带 `Authorization` 的 `POST /functions/v1/nickname-login` 返回函数业务码（400/401），不是网关 401；`send-otp` 仍是网关 401 | 两条 `curl -i` 输出 | 开发工程师 |
-| G8 | 日志脱敏抽查 | 上线 24h 内抽查：`password` / 验证码 / 邮箱 / token 在函数日志命中数为 0 | 日志检索截图 | 架构师 |
 
-G3 / G4 / G5 任一未通过 → **不得上线**；G1 / G2 / G6 / G7 / G8 未留证据 → 视为未完成。
+**判定**：G1–G7 任一条未通过或未留证据 → **不得发布前端**（不得进入 T0）。
+
+### 2.7.2 post-deploy 监控与回滚触发（**不属于上线门禁**）
+
+| # | 观测项 | 判定 / 触发 | 证据形式 | owner |
+|---|---|---|---|---|
+| M1（原 G8） | 日志脱敏抽查 | 上线 24h 内抽查：`password` / 验证码 / 邮箱 / token 在函数日志命中数为 0；**命中非 0 才触发处置，24h 观察期本身不阻塞上线** | 日志检索截图 | 架构师 |
+| M2 | 旧 RPC 流量 | 连续 24h < 1% → 可提前撤权；出现非零异常增量 → 触发 §4.3 abuse | PostgREST 日志 | 架构师 |
+| M3 | 昵称登录成功率 | 相对 T0 前 7 天基线差 ≤ 0.5pp 为正常；超出则排查，必要时走 §1.10 开关 A/B 回滚 | 成功率看板 | 架构师 |
+| M4 | 延迟与 429 | EF p95、429 占比超基线 3 倍 → 排查是否需上调 floor / 调整窗口 | 指标截图 | 开发工程师 |
 
 ## 2.8 部署顺序
 
@@ -471,8 +515,15 @@ G3 / G4 / G5 任一未通过 → **不得上线**；G1 / G2 / G6 / G7 / G8 未�
 2. 执行 `20261216000000_nickname_lookup.sql`（只新增函数，不动旧 RPC）；
 3. 执行 `20261216000100_auth_login_attempts.sql`；
 4. 部署 `nickname-login`（`verify_jwt=false`，secret 配齐），并完成 G4/G6/G7 抽查；
-5. 前端发布（T0），随后做 G3 校准并把结果回填 §4.4；
-6. `send-otp` 不部署、不改动；`c28af01` 在其分支上 revert。
+5. **G3 校准（发布前直连 EF）**：此时 `AUTH_FAILED_FLOOR_MS` 用 `config.ts` 初始值 400 ms；
+   50 组样本达标后，把最终值写回**代码常量**（**不是 secret**）并重新部署函数
+   （改一行常量 + 重部，一次即可）；
+6. **前端发布（T0）**：Pages 部署成功才算 T0，PR 合并不算；
+7. `send-otp` 不部署、不改动；`c28af01` 在其分支上 revert。
+
+> 为什么把 G3 提前到发布之前：若先发页面再校准，等于拿线上考生当样本，
+> 且未校准的 floor 会直接影响「昵称是否存在」的时延差，正是要消除的信号。
+> 调试期直连 EF 跑完 50 组，发布时 floor 已是定值。
 
 ---
 
@@ -506,6 +557,10 @@ verify_jwt = true    # 保持现状（死代码）
 - **T0** = B1 上线日（前端切 EF 的版本发布成功：`origin/main` 含 `authStore` 改造，Pages 部署完成）。
 - **硬上限 = T0 + 7 天**，不再是 30 天。原因：窗口期每晚一天，匿名枚举面就多一天；
   7 天足够覆盖一个完整发布与回滚观察周期。
+- **撤权是无条件动作**（v2.2）：T0+7 当天**无论**流量数据是否存在、回滚开关是否下线、
+  旧 bundle 占比是否已 < 0.5%，都必须执行撤权迁移；未完成的收尾项转为撤权后处理。
+- **撤权后回滚只走新链路**：EF `NICKNAME_LOGIN_MODE`（A）与新迁移，不得再依赖
+  `get_email_by_nickname`——撤权即意味着「回退到旧 RPC」这条路永久关闭。
 
 | 情形 | 撤权时点 |
 |---|---|
@@ -536,6 +591,11 @@ T0 每延后一天，上表顺延一天；硬上限始终由 T0 + 7 天计算，
 3. 旧 bundle 的登录请求占比 **< 0.5%**（按前端版本号/构建哈希区分）。
 
 **第 7 天硬上限撤权**：无论上述条件是否满足、无论是否有流量数据，**必须执行**。
+上面三条**只决定「能否提前撤」**，不构成第 7 天撤权的前置条件。
+
+- 「旧 bundle 占比 < 0.5%」「回滚开关 B 下线」属**应在 T0+7 前完成的目标**：
+  到点未完成也照撤，未完成部分（如仍有极少旧 bundle）转为撤权后的收尾项，
+  用 AB 开关 + 强制刷新提示消化，不再为它延期。
 
 **撤权前后执行权核对（必做）**：撤权迁移执行**前后各查一次**
 `has_function_privilege('anon'|'authenticated', 'public.get_email_by_nickname(text)', 'EXECUTE')`。
@@ -593,7 +653,7 @@ grant execute on function public.get_email_by_nickname(text) to service_role;
 | 1 | 昵称存在 + 密码正确 | 200；响应体无邮箱；客户端登录成功、`checkAuth` 仍为已登录 | ✅ 单测 + mock 冒烟 |
 | 2 | 昵称不存在 | 401 `AUTH_FAILED`，与 #3 同码同文案同字段集 | ✅ 单测 + mock 冒烟 |
 | 3 | 昵称存在 + 密码错 | 同 #2 | ✅ |
-| 4 | 时延对照 | 50 组，#2 与 #3 的 p50 差 < 50 ms、p95 差 < 100 ms | ⏳ 需部署后实测 |
+| 4 | 时延对照 | 50 组，#2 与 #3 的 p50 差 < 50 ms、p95 差 < 100 ms | ⏳ 需**发布前端前直连 EF**实测（pre-deploy G3） |
 | 5 | 枚举探测 | 连续不存在昵称第 6 次起 429，`Retry-After ∈ [1,300]` | ⏳ 需部署后实测（mock 已覆盖 429 分支） |
 | 6 | 成功不消耗昵称配额 | 同账号连续 5 次成功不被锁 | ✅ 代码保证（成功只写 IP 桶） |
 | 7 | `OPTIONS` | 204、空体、含 `Max-Age`、`Vary: Origin` | ✅ mock 冒烟 |
