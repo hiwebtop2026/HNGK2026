@@ -28,7 +28,11 @@ import {
   type RuntimeSettings,
 } from './config.ts';
 import {
+  createTimeoutFetch,
+  DEFAULT_FETCH_TIMEOUT_MS,
+  DEFAULT_TOTAL_TIMEOUT_MS,
   failure,
+  isFetchTimeoutError,
   isOriginAllowed,
   jsonResponse,
   logEvent,
@@ -55,11 +59,49 @@ const AUTH_FAILED_MESSAGE = '昵称或密码错误';
 const INVALID_BODY_MESSAGE = '请求参数有误';
 const INTERNAL_MESSAGE = '服务器繁忙，请稍后再试';
 const UPSTREAM_MESSAGE = '登录服务暂不可用，请稍后再试';
+const TIMEOUT_MESSAGE = '登录服务响应超时，请稍后再试';
 const RATE_LIMITED_MESSAGE = '请求过于频繁，请稍后再试';
 const INVALID_NICKNAME_MESSAGE = '昵称长度2-20个字符';
 const DISABLED_MESSAGE = '昵称登录暂不可用，请使用邮箱登录';
 
 const SUCCESS_CACHE_CONTROL = 'no-store';
+
+/**
+ * 部署版本标记（诊断用，修改代码时请同步增号）。
+ * 启动时打印一次，部署后可在 Logs 里确认线上跑的是哪一版：
+ *   期望看到：EF_BUILD v3-diagnostics
+ */
+export const EF_BUILD = 'v3-diagnostics';
+
+/**
+ * 源码行数（构建时写入的常量，不读自身文件）。
+ * 用途：Dashboard 粘贴后核对编辑器里的行数是否与仓库一致——不一致就是被截断。
+ * 修改本文件后请同步该值（`wc -l`）。
+ */
+export const EF_SOURCE_LINES = 745;
+
+// 模块级只做「打印常量 + 时间戳 + 配置存在性」：无网络、无 await、无动态 import，
+// 保证 Deno.serve 注册 handler 之前不会被任何 IO 阻塞。
+console.log(`BOOT ${new Date().toISOString()} EF_BUILD=${EF_BUILD} EF_SOURCE_LINES=${EF_SOURCE_LINES}`);
+// 只打印「有没有」，绝不打印值：用于区分「配置缺失」与「handler 没被调用」
+function envPresence(): string {
+  try {
+    const denoEnv = (globalThis as {
+      Deno?: { env?: { get(key: string): string | undefined } };
+    }).Deno?.env;
+    if (!denoEnv) return 'no-deno-env';
+    const has = (key: string): boolean => Boolean(denoEnv.get(key));
+    return JSON.stringify({
+      hasSupabaseUrl: has('SUPABASE_URL'),
+      hasServiceRoleKey: has('SUPABASE_SERVICE_ROLE_KEY'),
+      hasAnonKey: has('SUPABASE_ANON_KEY'),
+    });
+  } catch {
+    return 'env-read-denied';
+  }
+}
+
+console.log('BOOT_ENV', envPresence());
 
 export interface HandlerDeps {
   /** 可注入的 fetch（本地冒烟用 mock） */
@@ -75,6 +117,10 @@ export interface HandlerDeps {
   readonly random?: () => number;
   /** 请求 ID 生成（默认 crypto.randomUUID） */
   readonly requestId?: () => string | null;
+  /** 单次上游调用超时（默认 5000ms；测试可缩短） */
+  readonly fetchTimeoutMs?: number;
+  /** 请求级总兜底（默认 15000ms；测试可缩短） */
+  readonly totalTimeoutMs?: number;
 }
 
 interface LoginPayload {
@@ -164,8 +210,22 @@ function extractGotrueCode(body: unknown, status: number): string {
   return `http_${status}`;
 }
 
+/** 诊断用：解析 pathname 失败不抛错，避免日志分支本身把请求打挂 */
+function safePathname(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return '<invalid-url>';
+  }
+}
+
 export function createHandler(deps: HandlerDeps = {}) {
-  const fetchImpl: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init));
+  // 所有网络调用都经这一个入口做超时，业务分支禁止直接调 fetch
+  const fetchImpl: FetchLike = createTimeoutFetch(
+    deps.fetch ?? ((input, init) => fetch(input, init)),
+    deps.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
+  );
+  const totalTimeoutMs = deps.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS;
   const now = deps.now ?? (() => performance.now());
   const wallNow = deps.wallNow ?? (() => Date.now());
   const sleep = deps.sleep ?? defaultSleep;
@@ -173,10 +233,17 @@ export function createHandler(deps: HandlerDeps = {}) {
   const logSink = deps.log ?? ((line: string) => console.log(line));
   const random = deps.random ?? Math.random;
 
-  return async function handle(req: Request): Promise<Response> {
+  const run = async function handleRequest(req: Request): Promise<Response> {
     // t0：包含 body 解析与限频查询，保证固定延迟下限覆盖全链路
     const startedAt = now();
     const requestId = (deps.requestId ?? safeUuid)();
+
+    // ① handler 第一行日志：只要看到 ENTRY，就证明请求真的进了 handler
+    //    （与网关的 booted/shutdown、546 终止区分开）
+    logSink(
+      `ENTRY ${req.method} ${safePathname(req.url)} request_id=${requestId ?? 'unavailable'} build=${EF_BUILD}`,
+    );
+
     const origin = req.headers.get('origin');
     const allowedOrigins = readAllowedOrigins(env);
     const context: ResponseContext = { origin, allowedOrigins, requestId: requestId ?? 'unavailable' };
@@ -222,6 +289,17 @@ export function createHandler(deps: HandlerDeps = {}) {
       return failure('INTERNAL', INTERNAL_MESSAGE, 500, context);
     }
 
+    // 诊断：ENTRY 已在 handler 第一行打印，这里只定义节点 trace
+    const trace = (stage: string, extra = ''): void => {
+      logSink(`TRACE ${stage} request_id=${context.requestId}${extra ? ` ${extra}` : ''}`);
+    };
+
+    // 健康检查：GET/HEAD 直接 200（带 CORS + no-store），用于排除「handler 根本进不来」
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      logSink(`HEALTH 200 request_id=${context.requestId} build=${EF_BUILD}`);
+      return jsonResponse({ status: 'ok', build: EF_BUILD }, 200, context);
+    }
+
     // OPTIONS 预检：不读 body、不查限频、不解析昵称
     if (req.method === 'OPTIONS') {
       return preflightResponse(context);
@@ -236,16 +314,29 @@ export function createHandler(deps: HandlerDeps = {}) {
       return reject('FORBIDDEN_ORIGIN', '非法请求来源', 403, 'bad_request');
     }
 
+    // 运行期配置 fail-fast：缺 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 时立刻 500，
+    // 不读 body、不发任何上游请求——避免把请求发到空 URL 上，前端只看到「一直转圈」。
+    const settings = readRuntimeSettings(env);
+    if (!settings) {
+      return reject('INTERNAL', INTERNAL_MESSAGE, 500, 'internal');
+    }
+
     const contentType = (req.headers.get('content-type') ?? '').toLowerCase();
     if (!contentType.includes('application/json')) {
       return reject('UNSUPPORTED_MEDIA_TYPE', INVALID_BODY_MESSAGE, 415, 'bad_request');
     }
 
-    const declaredLength = Number(req.headers.get('content-length') ?? '');
+    const rawContentLength = req.headers.get('content-length');
+    const declaredLength = rawContentLength === null ? Number.NaN : Number(rawContentLength);
     if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
       return reject('PAYLOAD_TOO_LARGE', INVALID_BODY_MESSAGE, 413, 'bad_request');
     }
+    // 显式 0 字节：直接快速失败，不进入 req.text()（空 body 读取在各运行时行为不一致）
+    if (declaredLength === 0) {
+      return reject('INVALID_BODY', INVALID_BODY_MESSAGE, 400, 'bad_request');
+    }
 
+    trace('body_read_start');
     let rawBody: string;
     try {
       rawBody = await req.text();
@@ -271,11 +362,6 @@ export function createHandler(deps: HandlerDeps = {}) {
       return reject('NICKNAME_LOGIN_DISABLED', DISABLED_MESSAGE, 503, 'disabled');
     }
 
-    const settings = readRuntimeSettings(env);
-    if (!settings) {
-      return reject('INTERNAL', INTERNAL_MESSAGE, 500, 'internal');
-    }
-
     const clientIp = resolveClientIp(req.headers, env);
 
     let loginBuckets: Awaited<ReturnType<typeof buildLoginBuckets>>;
@@ -284,6 +370,7 @@ export function createHandler(deps: HandlerDeps = {}) {
     } catch {
       return reject('INTERNAL', INTERNAL_MESSAGE, 500, 'internal', undefined, null);
     }
+    trace('body_parsed');
 
     // 日志哈希直接复用带 scope 前缀的桶键摘要，避免跨维度同值
     const nicknameHash = shortHash(loginBuckets.nicknameHash);
@@ -296,10 +383,15 @@ export function createHandler(deps: HandlerDeps = {}) {
     };
 
     // 1) 先限频，再做任何昵称解析（否则响应差异构成侧信道）
+    trace('rate_check_start');
     let rateHit: Awaited<ReturnType<typeof checkLoginRateLimit>> = null;
     try {
       rateHit = await checkLoginRateLimit(storage, buckets, fetchImpl, wallNow());
     } catch (error) {
+      // 限频存储超时：仍然 fail-closed，但给客户端明确 504（可重试语义），不伪装成 500
+      if (isFetchTimeoutError(error)) {
+        return reject('UPSTREAM_TIMEOUT', TIMEOUT_MESSAGE, 504, 'upstream_error', undefined, 'storage');
+      }
       // fail-closed：这是密码校验入口，失去限频等价于开放撞库
       const isStorageError = error instanceof RateLimitStorageError;
       return reject('INTERNAL', INTERNAL_MESSAGE, 500, 'internal', undefined, isStorageError ? 'storage' : null);
@@ -307,6 +399,7 @@ export function createHandler(deps: HandlerDeps = {}) {
     if (rateHit) {
       return reject('RATE_LIMITED', RATE_LIMITED_MESSAGE, 429, 'rate_limited', rateHit.retryAfterSec, rateHit.bucket);
     }
+    trace('rate_check_done');
 
     const failAuth = async (gotrueCode: string | null): Promise<Response> => {
       try {
@@ -333,18 +426,33 @@ export function createHandler(deps: HandlerDeps = {}) {
     };
 
     // 2) 昵称 → 邮箱（服务端解析；重复昵称在函数内 fail-closed 返回 NULL）
+    trace('rpc_start');
     let email: string | null;
     try {
       email = await resolveEmailByNickname(settings, payload.nickname, fetchImpl);
-    } catch {
+    } catch (error) {
+      if (isFetchTimeoutError(error)) {
+        emit({
+          outcome: 'upstream_error',
+          httpStatus: 504,
+          code: 'UPSTREAM_TIMEOUT',
+          nicknameHash,
+          ipHash,
+          ipSource: clientIp.source,
+        });
+        return failure('UPSTREAM_TIMEOUT', TIMEOUT_MESSAGE, 504, context);
+      }
       return reject('INTERNAL', INTERNAL_MESSAGE, 500, 'internal', undefined, 'rpc');
     }
+    trace('rpc_done', `hit=${email ? 'yes' : 'no'}`);
     if (!email) {
       return failAuth(null);
     }
 
     // 3) GoTrue 密码授权
+    trace('gotrue_start');
     const gotrue = await requestPasswordGrant(settings, email, payload.password, fetchImpl);
+    trace('gotrue_done', `kind=${gotrue.kind}`);
 
     if (gotrue.kind === 'upstream_error') {
       emit({
@@ -401,6 +509,7 @@ export function createHandler(deps: HandlerDeps = {}) {
       userId: session.userId,
     });
 
+    trace('return_ok');
     return jsonResponse(
       {
         success: true,
@@ -416,6 +525,47 @@ export function createHandler(deps: HandlerDeps = {}) {
       context,
       { 'Cache-Control': SUCCESS_CACHE_CONTROL },
     );
+  };
+
+  // ------------------------------------------------------------
+  // 请求级总兜底（15s）：上游调用叠加或单次连接卡住（半开、代理不返回）时，
+  // 不再无限等待，统一 504 UPSTREAM_TIMEOUT，响应仍带 CORS 头与 no-store。
+  // 与 createTimeoutFetch(5s) 是「单闸 + 总闸」的关系。
+  // ------------------------------------------------------------
+  return async function handle(req: Request): Promise<Response> {
+    if (!Number.isFinite(totalTimeoutMs) || totalTimeoutMs <= 0) {
+      return run(req);
+    }
+
+    const context: ResponseContext = {
+      origin: req.headers.get('origin'),
+      allowedOrigins: readAllowedOrigins(env),
+      requestId: (deps.requestId ?? safeUuid)() ?? 'unavailable',
+    };
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const guard = new Promise<Response>((resolve) => {
+      timer = setTimeout(() => {
+        logEvent(
+          {
+            requestId: context.requestId,
+            originHostValue: originHost(context.origin),
+            latencyMs: totalTimeoutMs,
+            outcome: 'upstream_error',
+            httpStatus: 504,
+            code: 'UPSTREAM_TIMEOUT',
+          },
+          logSink,
+        );
+        resolve(failure('UPSTREAM_TIMEOUT', TIMEOUT_MESSAGE, 504, context));
+      }, totalTimeoutMs);
+    });
+
+    try {
+      return await Promise.race([run(req), guard]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   };
 }
 
@@ -460,8 +610,11 @@ async function requestPasswordGrant(
       },
       body: JSON.stringify({ email, password }),
     });
-  } catch {
-    return { kind: 'upstream_error', gotrueCode: 'network_error' };
+  } catch (error) {
+    return {
+      kind: 'upstream_error',
+      gotrueCode: isFetchTimeoutError(error) ? 'timeout' : 'network_error',
+    };
   }
 
   const retryAfterHeader = Number(response.headers.get('retry-after') ?? '');
@@ -551,4 +704,42 @@ async function fetchCanonicalNickname(
   }
 }
 
-export default createHandler();
+// ------------------------------------------------------------
+// 运行时入口：显式 Deno.serve（唯一机制，不再用 default export）
+// ------------------------------------------------------------
+// 线上证据：BOOT 已打印，但 POST 从未进入 handler —— 说明 serve 注册没有发生
+// （Dashboard 编辑器截断文件，或运行时不消费 default export）。
+// 改为显式 Deno.serve，并在文件末尾留 MODULE_END 哨兵：
+// 日志里缺 SERVE_REGISTERED / MODULE_END，就是文件被截断。
+
+/** 注册 HTTP 服务；抽成函数便于测试 stub Deno.serve，避免「serve 缺失」再静默发生 */
+export function registerServe(
+  runtime: { serve?: (handler: (req: Request) => Promise<Response>) => unknown } | undefined,
+  handler: (req: Request) => Promise<Response>,
+  log: (line: string) => void = (line: string) => console.log(line),
+): boolean {
+  if (!runtime || typeof runtime.serve !== 'function') {
+    log('SERVE_MISSING');
+    return false;
+  }
+  runtime.serve(handler);
+  log('SERVE_REGISTERED');
+  return true;
+}
+
+const handler = createHandler();
+
+// 仅作为入口模块执行时注册（被测试 import 时不监听端口）
+if (import.meta.main) {
+  registerServe(
+    (globalThis as { Deno?: { serve?: (h: (req: Request) => Promise<Response>) => unknown } }).Deno,
+    handler,
+  );
+} else {
+  // 被其他模块 import（如测试）：不监听端口，但要留下可判定痕迹
+  console.log('SERVE_SKIPPED reason=not-entry-module');
+}
+
+// 哨兵：文件被截断时这条日志不会出现
+console.log(`MODULE_END EF_BUILD=${EF_BUILD} EF_SOURCE_LINES=${EF_SOURCE_LINES}`);
+
