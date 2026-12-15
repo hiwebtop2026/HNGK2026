@@ -60,7 +60,7 @@
 
 ### 3.2 B1 阻塞关系（为什么 `get_email_by_nickname` 是例外）
 
-客户端昵称登录链路：`src/store/authStore.ts:402`（`login` 判断非邮箱）→ `authStore.ts:129-149` `findEmailByNickname` → `supabase.rpc('get_email_by_nickname')`。先收 `anon` 的 EXECUTE 会让昵称登录直接报错。解除条件（B1 完成判定、7 天观察期、旧 bundle 清零、到期日）全部写在 [rpc_exceptions.md](rpc_exceptions.md)。
+客户端昵称登录链路：`src/store/authStore.ts:402`（`login` 判断非邮箱）→ `authStore.ts:129-149` `findEmailByNickname` → `supabase.rpc('get_email_by_nickname')`。先收 `anon` 的 EXECUTE 会让昵称登录直接报错。解除条件（T0=B1 上线；旧 RPC 流量连续 24h <1% 或计数为 0 即可撤；T0+7d 为硬上限）全部写在 [rpc_exceptions.md](rpc_exceptions.md)。
 
 ---
 

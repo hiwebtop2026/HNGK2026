@@ -72,7 +72,7 @@ SELECT
   p.prosrc,
   CASE WHEN p.prokind = 'f' THEN pg_get_functiondef(p.oid) END AS functiondef,
   COALESCE((
-    SELECT string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; ')
+    SELECT string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; ' ORDER BY t.tgname)
     FROM pg_trigger t
     WHERE t.tgfoid = p.oid
   ), '(未挂任何表触发器)') AS table_trigger_refs
@@ -111,7 +111,7 @@ BEGIN
   v_rettype := pg_get_function_result(v_oid);
 
   SELECT
-    COALESCE(string_agg(format('%s ON %s', t.tgname, t.tgrelid::regclass), '; '), '(未挂任何表触发器)'),
+    COALESCE(string_agg(format('%s ON %s', t.tgname, t.tgrelid::regclass), '; ' ORDER BY t.tgname), '(未挂任何表触发器)'),
     COALESCE(bool_or(t.tgrelid = to_regclass('auth.users')), false)
     INTO v_trig_before, v_on_auth
     FROM pg_trigger t
@@ -158,7 +158,7 @@ BEGIN
   END IF;
 
   -- 收权后再次读取触发器挂载清单：必须与收权前完全一致
-  SELECT COALESCE(string_agg(format('%s ON %s', t.tgname, t.tgrelid::regclass), '; '), '(未挂任何表触发器)')
+  SELECT COALESCE(string_agg(format('%s ON %s', t.tgname, t.tgrelid::regclass), '; ' ORDER BY t.tgname), '(未挂任何表触发器)')
     INTO v_trig_after
     FROM pg_trigger t
    WHERE t.tgfoid = v_oid;
@@ -213,7 +213,7 @@ BEGIN
                       THEN has_function_privilege('service_role', v_oid, 'EXECUTE') ELSE true END;
   v_owner_eff := has_function_privilege(v_owner, v_oid, 'EXECUTE');
 
-  SELECT COALESCE(string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; '),
+  SELECT COALESCE(string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; ' ORDER BY t.tgname),
                   '(未挂任何表触发器)')
     INTO v_trig
     FROM pg_trigger t
@@ -281,7 +281,7 @@ SELECT
   has_function_privilege(pg_get_userbyid(p.proowner), p.oid, 'EXECUTE')   AS owner_can_execute,
   (SELECT table_trigger_refs FROM _p0_snap_handle_new_user WHERE oid = p.oid) AS table_trigger_refs_before,
   COALESCE((
-    SELECT string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; ')
+    SELECT string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; ' ORDER BY t.tgname)
     FROM pg_trigger t
     WHERE t.tgfoid = p.oid
   ), '(未挂任何表触发器)')                          AS table_trigger_refs_after

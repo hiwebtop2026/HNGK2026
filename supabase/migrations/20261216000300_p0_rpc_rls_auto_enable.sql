@@ -36,6 +36,10 @@
 --   3) owner（postgres）保留执行权，函数仍以 SECURITY DEFINER 身份运行，行为不变。
 --
 -- 不通过时**显式失败**，绝不自动 DROP（架构师口径）：
+--   * 情况 0｜`prosecdef=true` 但 `proconfig` 里没有固定 `search_path`
+--     ⇒ 中止，并提示**另开 search_path 加固迁移**
+--       （`ALTER FUNCTION public.rls_auto_enable() SET search_path = pg_catalog;`）。
+--       本迁移只收权、不改 proconfig；反之已有 `SET search_path = pg_catalog` 时原样保留。
 --   * 情况 1｜pg_event_trigger 无引用（evtfoid 无匹配）
 --     ⇒ 前提不成立：它已不是事件触发器函数，可能是残留物。本迁移中止并提示另开
 --       DROP 迁移（草案已放在 p0/deferred/20261216000700_p0_rpc_rls_auto_enable_drop.sql）。
@@ -67,12 +71,12 @@ SELECT
   p.prosrc,
   CASE WHEN p.prokind = 'f' THEN pg_get_functiondef(p.oid) END AS functiondef,
   COALESCE((
-    SELECT string_agg(e.evtname || ':' || e.evtenabled::text || ':' || e.evtevent, ', ')
+    SELECT string_agg(e.evtname || ':' || e.evtenabled::text || ':' || e.evtevent, ', ' ORDER BY e.evtname)
     FROM pg_event_trigger e
     WHERE e.evtfoid = p.oid
   ), '(无)') AS event_trigger_refs,
   COALESCE((
-    SELECT string_agg(format('%s ON %s', t.tgname, t.tgrelid::regclass), ', ')
+    SELECT string_agg(format('%s ON %s', t.tgname, t.tgrelid::regclass), ', ' ORDER BY t.tgname)
     FROM pg_trigger t
     WHERE t.tgfoid = p.oid
   ), '(无)') AS table_trigger_refs
@@ -102,6 +106,9 @@ DECLARE
   v_pss_hits    bigint := NULL;
   v_usf_calls   bigint := NULL;
   v_track       text;
+  v_definer     boolean;
+  v_proconfig   text[];
+  v_has_sp      boolean;
   v_deferred    text := 'p0/deferred/20261216000700_p0_rpc_rls_auto_enable_drop.sql';
 BEGIN
   IF v_oid IS NULL THEN
@@ -109,16 +116,31 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT string_agg(e.evtname, ', '), string_agg(e.evtname || ':' || e.evtenabled::text, ', ')
+  SELECT prosecdef, proconfig INTO v_definer, v_proconfig FROM pg_proc WHERE oid = v_oid;
+  v_has_sp := EXISTS (
+    SELECT 1 FROM unnest(COALESCE(v_proconfig, ARRAY[]::text[])) AS c
+    WHERE c ILIKE 'search_path=%'
+  );
+
+  SELECT string_agg(e.evtname, ', ' ORDER BY e.evtname), string_agg(e.evtname || ':' || e.evtenabled::text, ', ' ORDER BY e.evtname)
     INTO v_evt, v_evt_state
     FROM pg_event_trigger e
    WHERE e.evtfoid = v_oid;
 
-  RAISE NOTICE '[info] 目标=% security_definer=% proconfig=% 事件触发器=%',
+  RAISE NOTICE '[info] 目标=% security_definer=% search_path固定=% proconfig=% 事件触发器=%',
     format('public.%I(%s)', 'rls_auto_enable', pg_get_function_identity_arguments(v_oid)),
-    (SELECT prosecdef FROM pg_proc WHERE oid = v_oid),
-    COALESCE((SELECT array_to_string(proconfig, ', ') FROM pg_proc WHERE oid = v_oid), '(未设置)'),
+    v_definer, v_has_sp,
+    COALESCE(array_to_string(v_proconfig, ', '), '(未设置)'),
     COALESCE(v_evt_state, '(无)');
+
+  -- 情况 0：SECURITY DEFINER 但 proconfig 未固定 search_path ⇒ 中止（本迁移不做加固）
+  IF v_definer AND NOT v_has_sp THEN
+    RAISE EXCEPTION
+      '[abort] public.rls_auto_enable() 是 SECURITY DEFINER，但 proconfig 未固定 search_path（当前：%）。'
+      '本迁移只做收权，不做 search_path 加固；请另开 search_path 加固迁移'
+      '（ALTER FUNCTION public.rls_auto_enable() SET search_path = pg_catalog;）后再执行本迁移。',
+      COALESCE(array_to_string(v_proconfig, ', '), '(未设置)');
+  END IF;
 
   -- 情况 1：没有事件触发器引用 ⇒ 中止，提示另开 DROP 迁移
   IF v_evt IS NULL THEN
@@ -255,7 +277,7 @@ BEGIN
                       THEN has_function_privilege('service_role', v_oid, 'EXECUTE') ELSE true END;
   v_owner_eff := has_function_privilege(v_owner, v_oid, 'EXECUTE');
 
-  SELECT string_agg(e.evtname || ':' || e.evtenabled::text, ', ')
+  SELECT string_agg(e.evtname || ':' || e.evtenabled::text, ', ' ORDER BY e.evtname)
     INTO v_evt
     FROM pg_event_trigger e
    WHERE e.evtfoid = v_oid;
@@ -315,7 +337,7 @@ SELECT
   has_function_privilege(pg_get_userbyid(p.proowner), p.oid, 'EXECUTE')   AS owner_can_execute,
   (SELECT event_trigger_refs FROM _p0_snap_rls_auto_enable WHERE oid = p.oid) AS event_trigger_refs_before,
   COALESCE((
-    SELECT string_agg(e.evtname || ':' || e.evtenabled::text, ', ')
+    SELECT string_agg(e.evtname || ':' || e.evtenabled::text, ', ' ORDER BY e.evtname)
     FROM pg_event_trigger e
     WHERE e.evtfoid = p.oid
   ), '(无)')                                       AS event_trigger_refs_after
