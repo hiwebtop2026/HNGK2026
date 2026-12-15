@@ -200,4 +200,31 @@ describe('loadSchoolDataFromSupabase', () => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/admission_scores.*真无数据/));
     expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('批次口径异常'));
   });
+
+  it('group_number 前后空白被归一，同一专业组不会被拆成两个键', async () => {
+    h.getByProvinceAndYear.mockImplementation(async (_province: string, year: number) => {
+      if (year !== 2025) return [];
+      return [
+        makeRow(year, { group_number: '01' }),
+        makeRow(year, { group_number: ' 01 ' }),
+      ];
+    });
+
+    const result = await loadSchoolDataFromSupabase('海南');
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ groupNumber: '01', score2025: 602 });
+  });
+
+  it('group_number 仅含空白时按缺失处理，回退到专业组名后缀', async () => {
+    h.getByProvinceAndYear.mockImplementation(async (_province: string, year: number) => {
+      if (year !== 2025) return [];
+      return [makeRow(year, { group_number: '   ' })];
+    });
+
+    const result = await loadSchoolDataFromSupabase('海南');
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ groupNumber: '(01)' });
+  });
 });
