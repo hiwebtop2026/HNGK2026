@@ -1,0 +1,24 @@
+# ============================================================
+# Supabase CLI 项目配置（B1 起随仓库维护）
+# ============================================================
+# 说明：本仓库此前未提交 config.toml，函数部署参数只能靠命令行 --no-verify-jwt
+# 临时指定，容易漏配。这里改为**逐函数**显式声明，避免默认值漂移。
+#
+# 网关鉴权口径：
+#   * nickname-login 必须在登录前调用，此时客户端没有 session，
+#     functions.invoke 不会带 Authorization；保留 verify_jwt=true 会在网关直接 401。
+#     因此仅此函数 verify_jwt = false，安全性由函数内部的限频 + 服务端密码校验承担，
+#     apikey 不作为鉴权或保密凭据。
+#   * 其他函数（含 send-otp）保持默认 verify_jwt = true，不得继承 false。
+
+project_id = "hngk2026"
+
+[functions.nickname-login]
+enabled = true
+# 登录前无 session；不得改为 true
+verify_jwt = false
+
+[functions.send-otp]
+# send-otp 目前是未接线的死代码，保持原有线上行为：网关层仍然要 JWT
+enabled = true
+verify_jwt = true
