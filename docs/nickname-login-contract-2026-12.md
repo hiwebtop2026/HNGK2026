@@ -1,22 +1,33 @@
-# B1「昵称密码登录」接口契约（v2）
+# B1「昵称密码登录」接口契约（v2.1）
 
-- 文档版本：2026-12-16 / v2
+- 文档版本：2026-12-16 / v2.1（架构师评审打回后的修订版）
 - 状态：**已在 `feature/p2-b1-nickname-login` 实现**（未合并、未部署、未推 main）
 - 范围：B1 = 新建 Edge Function `nickname-login`（昵称 + 密码进，session 出）；
   `send-otp` 保持死代码不动；`c28af01` 回退（本分支不含该提交）。
-- 上游：v1 契约（2026-12-16）、`3c50058.diff`（已签迁移）、
+- 上游：v1 契约（2026-12-16）、v2 评审意见（2026-12-16）、`3c50058.diff`（已签迁移）、
   《安全修复可评审方案（P2 / P1）》§1.5。
 - 硬约束：`service_role` 只出现在 Edge Function（服务端）；客户端只持
   `VITE_SUPABASE_ANON_KEY`；本文不含任何密钥。
+
+## v2.1 相对 v2 的变更摘要（评审打回项）
+
+| # | 变更 | 位置 |
+|---|---|---|
+| A | 限频桶键加 **domain separation**：三个哈希输入分别加 `nl:np\|`、`nl:n\|`、`nl:ip\|` 前缀 | §1.7.2 |
+| B | 跨来源重复昵称 **真正 fail-closed**：两来源 UNION 去重后统一计数，总数 > 1 返回 `NULL`；迁移内补可执行验证 | §2.4 |
+| C | 旧 RPC 撤权硬上限 **收紧到 7 天**：连续 24h < 1% 可提前撤，最晚第 7 天撤，无数据也第 7 天执行 | §4 |
+| D | 迁移末尾核对改为 **fail-fast `DO $$ ... RAISE EXCEPTION`**，并提供只读 preflight 脚本（部署清单必跑） | §2.2、§2.6 |
+| E | 客户端 `UPSTREAM_ERROR` 文案与契约统一为「登录服务暂不可用，请稍后再试」 | §1.11.3 |
+| F | 上线门禁写入部署清单（留证据，不是合并门禁） | §2.7 |
 
 ## v2 相对 v1 的变更摘要
 
 | # | 变更 | 位置 |
 |---|---|---|
 | 1 | `supabase/config.toml` 改为**逐函数**声明 `verify_jwt`，仅 `nickname-login` 为 `false`；`apikey` 不作鉴权 | §3 |
-| 2 | 迁移新增**重复昵称 fail-closed**：两处来源先计数，`>1` 返回 `NULL` + 一条数据异常日志 | §2.4 |
+| 2 | 迁移新增**重复昵称 fail-closed**：先计数，`>1` 返回 `NULL` + 一条数据异常日志 | §2.4 |
 | 3 | 固定延迟下限改为**校准口径**：50 组对照样本、接近生产负载；明确 floor 只作用于 `AUTH_FAILED` | §1.6 |
-| 4 | 旧 RPC 撤权补充**观察期 7 天 + 30 天硬上限 + abuse 立即撤权 + 撤权日期与 owner** | §4 |
+| 4 | 旧 RPC 撤权补充**观察期 + 硬上限 + abuse 立即撤权 + 撤权日期与 owner**（v2.1 把上限改为 7 天） | §4 |
 | 5 | IP 取信改为**不采信 XFF 首值**：平台头 `cf-connecting-ip` / `x-real-ip` 优先，XFF 只取末项 | §1.7.1 |
 | 6 | `auth_login_attempts` 拆成**独立迁移**（RLS 开、零策略、仅 service_role） | §2.5 |
 | 7 | 登录成功后**清理 `localStorage.hngk_remember_email`**，`AuthPage` 取消邮箱预填；`user.nickname` 用服务端 canonical 值 | §1.11.4、§1.3 |
@@ -193,9 +204,22 @@ DTO 只允许 `id` 与 `nickname`。
 
 | 维度 | 桶键（存储为 sha256 摘要） | 窗口 / 上限 | 计数口径 |
 |---|---|---|---|
-| 昵称 + IP（主防线） | `sha256(nickname + "\|" + ip)`（scope `nl:np`） | 5 / 5 min；10 / 30 min | 仅失败 |
-| 昵称（挡分布式撞库） | `sha256(nickname)`（scope `nl:n`） | 10 / 1 h；30 / 24 h | 仅失败 |
-| IP（挡广撒网） | `sha256(ip)`（scope `nl:ip`） | 30 / 10 min | 全部（含成功） |
+| 昵称 + IP（主防线） | `sha256("nl:np\|" + nickname + "\|" + ip)`（scope `nl:np`） | 5 / 5 min；10 / 30 min | 仅失败 |
+| 昵称（挡分布式撞库） | `sha256("nl:n\|" + nickname)`（scope `nl:n`） | 10 / 1 h；30 / 24 h | 仅失败 |
+| IP（挡广撒网） | `sha256("nl:ip\|" + ip)`（scope `nl:ip`） | 30 / 10 min | 全部（含成功） |
+
+**domain separation（v2.1 新增，硬约束）**：三个维度的哈希输入必须带各自的 `scope|` 前缀。
+
+- 原因：不带前缀时，`sha256("203.0.113.9")` 既可能是昵称桶也可能是 IP 桶摘要，
+  同一个字面量在两类维度间复用配额（例如把昵称写成某个 IP 字面量即可污染/复用 IP 桶），
+  窗口语义失效。
+- 实现：`rateLimit.ts` 的 `BUCKET_HASH_PREFIX` + `buildLoginBuckets()` 是唯一构造入口，
+  调用方不得自行拼接哈希。
+- 日志复用：`nickname_hash` / `ip_hash` 直接取带前缀的桶摘要前 16 位，避免跨维度同值。
+- 测试：`smoke_test.ts`「限频桶 domain separation」——把同一字面量同时当昵称与 IP，
+  断言三个桶摘要两两不同且均不等于无前缀摘要，日志两个哈希也不相同。
+- 存储侧：`auth_login_attempts.bucket_hash` 的列注释同步写明三前缀口径，
+  并要求「禁止写入无前缀摘要或明文昵称/IP」。
 
 - 存储键一律哈希，**不落明文昵称/IP**。
 - 失败即计数：昵称不存在 / 密码错 / 上游拒绝同等计数，避免用配额消耗速率反推存在性。
@@ -277,7 +301,8 @@ DTO 只允许 `id` 与 `nickname`。
 | `RATE_LIMITED` | 请求过于频繁，请稍后再试（有 `retry_after` 时追加「（N 秒后重试）」） |
 | `INVALID_NICKNAME_FORMAT` | 昵称长度2-20个字符 |
 | `INVALID_BODY` / `PAYLOAD_TOO_LARGE` / `UNSUPPORTED_MEDIA_TYPE` | 请求参数有误 |
-| `UPSTREAM_ERROR` / `INTERNAL` | 服务器繁忙，请稍后再试 |
+| `UPSTREAM_ERROR` | 登录服务暂不可用，请稍后再试（与 EF 502 文案逐字一致） |
+| `INTERNAL` | 服务器繁忙，请稍后再试 |
 | `NICKNAME_LOGIN_DISABLED` | 不展示，直接降级旧路径 |
 | 其他 | 登录失败，请稍后重试 |
 
@@ -305,19 +330,28 @@ DTO 只允许 `id` 与 `nickname`。
 （批量导入/同秒注册）时结果仍确定。升序语义 = 最早注册优先，但**它不再是选人策略**：
 重复昵称由 §2.4 直接 fail-closed，排序只保证「唯一命中」时的确定性。
 
-## 2.2 修正二：验证块补 owner 与表级权限
+## 2.2 修正二：核对改为 fail-fast（v2.1 增强）
 
-迁移末尾验证块输出：`prosecdef`、`proconfig`、`function_owner`、
-`owner_can_select_auth_users`、`owner_can_select_profiles`、`profiles_table_owner`、
-`profiles_force_rls`，并写明判读规则：
+迁移末尾不再输出「需要人眼判断的 SELECT」，改为 `DO $$ ... RAISE EXCEPTION ... $$`：
+任一项不满足即抛异常，**整个迁移回滚**，不会留下「函数建好了但永远返回 NULL」的半成品。
 
-- `function_owner <> profiles_table_owner` → **禁止上线**（超级用户的 `has_table_privilege`
-  恒为 true，不能当作证据）；
-- `owner_can_select_auth_users = false` → 调用必报 `42501`（硬失败，EF 返回 500）；
-- `owner_can_select_profiles = false` 或 `profiles_force_rls = true` → 子查询静默 0 行
-  （软失败，表现「所有昵称都提示昵称或密码错误」），必须先显式授权或取消 FORCE RLS。
+断言清单（每项对应一条独立报错文案）：
 
-第一段函数权限断言（`anon`/`authenticated` 不可执行、`service_role` 可执行）保留。
+| 断言 | 失败后果 | 报错关键片段 |
+|---|---|---|
+| 函数存在 | — | `函数 ... 不存在` |
+| `prosecdef = true` | 失去 SECURITY DEFINER 语义 | `不是 SECURITY DEFINER` |
+| `proconfig` 含 `search_path=...` | 可被 search_path 劫持 | `search_path 未固定` |
+| `function_owner = profiles_table_owner` | RLS/权限按错角色判定 | `函数 owner(...) 与 profiles 表 owner(...) 不一致` |
+| owner 有 `auth.users` SELECT | 调用报 `42501`（硬失败） | `无 auth.users SELECT 权限` |
+| owner 有 `public.profiles` SELECT | 静默 0 行（软失败） | `无 public.profiles SELECT 权限` |
+| `profiles` 未 FORCE RLS | 连 owner 也被策略过滤 | `启用了 FORCE ROW LEVEL SECURITY` |
+| `anon`/`authenticated` 不可执行 | 邮箱暴露面未收口 | `anon/authenticated 仍可执行` |
+| `service_role` 可执行 | EF 全部失败 | `service_role 无法执行` |
+
+通过时输出一条 `RAISE NOTICE`，把 `owner / search_path / 权限位` 打进迁移日志备查。
+「以 SELECT 展示给人看」改为「不满足就中止」是本轮评审的硬要求：软失败（静默 0 行）
+必须在上线前暴露，而不是靠人眼比对。
 
 ## 2.3 修正三：通用命名
 
@@ -327,35 +361,54 @@ DTO 只允许 `id` 与 `nickname`。
 - 部署顺序段改为「待 B1 客户端切换合并后再收缩执行权」。
 - 补一句反枚举口径：查不到返回 `NULL`，调用方必须与密码错误合并为同一 `AUTH_FAILED`。
 
-## 2.4 重复昵称 fail-closed（v2 新增）
+## 2.4 重复昵称 fail-closed（v2.1 修正为跨来源）
 
-函数由 `LANGUAGE sql` 改为 `plpgsql`，两处来源**先计数再取行**：
+函数由 `LANGUAGE sql` 改为 `plpgsql`，**两个来源合并去重后统一计数**：
 
 ```sql
--- 首选来源（profiles.nickname，受 UNIQUE 约束保护）
-SELECT count(*) INTO v_profile_hits FROM public.profiles p JOIN auth.users u ON u.id = p.id
- WHERE p.nickname = v_nickname;
-IF v_profile_hits > 1 THEN
-  RAISE LOG 'nickname_lookup: duplicate nickname in profiles, nickname_hash=%, matches=%', ...;
-  RETURN NULL;
-END IF;
+WITH m AS (
+  SELECT u.id, u.email, u.created_at
+    FROM public.profiles p JOIN auth.users u ON u.id = p.id
+   WHERE p.nickname = v_nickname
+  UNION
+  SELECT u.id, u.email, u.created_at
+    FROM auth.users u
+   WHERE u.raw_user_meta_data->>'nickname' = v_nickname
+)
+SELECT count(*), (array_agg(m.email ORDER BY m.created_at, m.id))[1]
+  INTO v_matches, v_email
+  FROM m;
 
--- 兜底来源（auth.users.raw_user_meta_data，无唯一性）
-SELECT count(*) INTO v_metadata_hits FROM auth.users u
- WHERE u.raw_user_meta_data->>'nickname' = v_nickname;
-IF v_metadata_hits > 1 THEN
-  RAISE LOG 'nickname_lookup: duplicate nickname in auth.users metadata, nickname_hash=%, matches=%', ...;
+IF v_matches > 1 THEN
+  RAISE LOG 'nickname_lookup: duplicate nickname across sources, nickname_hash=%, matches=%', ...;
   RETURN NULL;
 END IF;
+IF v_matches = 0 THEN RETURN NULL; END IF;
+RETURN v_email;
 ```
 
 | 项 | 约定 |
 |---|---|
-| 触发条件 | 任一来源匹配数 > 1 |
+| 触发条件 | **跨来源合计**（同一 user.id 只计一次）匹配数 > 1 |
 | 返回 | `NULL`（调用方与「昵称不存在」不可区分，统一 `AUTH_FAILED`） |
-| 日志 | `RAISE LOG` 一条，含 `nickname_hash`（`md5` 前 16 位）与 `matches`；**不记明文昵称** |
-| 正常路径 | `profiles.nickname` 有 UNIQUE 约束，`v_profile_hits ∈ {0,1}`，行为与改造前一致 |
-| 为什么不选一个登进去 | 静默选「最早/最新」会让同名账号互登，属越权；宁可失败也不猜 |
+| 日志 | `RAISE LOG` 一条，含 `nickname_hash`（`md5` 前 16 位）与 `matches`；不记明文昵称 |
+| 正常路径 | `profiles.nickname` 有 UNIQUE 约束，且同账号双来源命中经 UNION 去重计 1，行为与改造前一致 |
+| 为什么不用 `UNION ALL` | 每个正常用户的昵称同时存在于 `profiles.nickname` 与 `user_metadata.nickname`，`UNION ALL` 会把所有人都算成 2 行 → 全员登录失败 |
+| 为什么必须「合并计数」而不是「A 命中就不查 B」 | v2 的写法在「profiles 有 1 条 + metadata 另有 1 个不同账号同名」时会直接返回 profiles 邮箱，等于**在重名账号之间静默选人登录**（越权）。v2.1 改为总数 > 1 一律 `NULL` |
+
+### 迁移内的两条可执行验证
+
+1. **线上数据审计**：迁移末尾用同一 UNION 口径扫描线上数据，发现任一昵称命中 >1 个账号
+   就 `RAISE EXCEPTION` 中止迁移（该昵称在 fail-closed 下 100% 无法登录，必须先修数据）。
+2. **去重语义回归**：在 `pg_temp` 临时表上复现函数内的 union 计数逻辑，三组夹具：
+   ①同一账号双来源命中 → 计 1；②两个不同账号跨来源同名 → 计 2；③无命中 → 计 0。
+   断言不符即中止。临时表 `ON COMMIT DROP`，不写任何业务表。
+
+> 实测（本地 PostgreSQL 引擎，2026-12-16）：迁移整体执行通过；随后插入
+> ①同账号双来源 ②跨来源两账号同名 ③仅元数据 三组夹具，函数返回
+> `normal@example.com` / `NULL` / `meta-only@example.com`，与约定一致；
+> 另用「anon 仍可执行」「FORCE RLS」「owner 不一致」「search_path 被 reset」
+> 四种破坏态验证 fail-fast 断言确实会触发且不误报。
 
 ## 2.5 限频表（独立迁移）
 
@@ -371,13 +424,55 @@ END IF;
 | 回滚 | `DROP TABLE IF EXISTS public.auth_login_attempts;` |
 | 为什么单独迁移 | 与 `nickname_lookup` 无依赖关系，可分别回滚；也避免函数迁移因表权限问题被一起阻塞 |
 
-## 2.6 部署顺序
+## 2.6 上线前 preflight（v2.1 新增，部署清单必跑）
 
-1. 执行 `20261216000000_nickname_lookup.sql`（只新增函数，不动旧 RPC）；
-2. 执行 `20261216000100_auth_login_attempts.sql`；
-3. 部署 `nickname-login`（`verify_jwt=false`，secret 配齐）；
-4. 前端发布（T0）；
-5. `send-otp` 不部署、不改动；`c28af01` 在其分支上 revert。
+文件：`supabase/preflight/20261216_nickname_lookup_preflight.sql`（**只读**，无
+`CREATE/ALTER/GRANT/INSERT`）。
+
+```bash
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
+  -f supabase/preflight/20261216_nickname_lookup_preflight.sql
+```
+
+| 断言 | 说明 |
+|---|---|
+| `public.profiles` / `auth.users` / `service_role` 存在 | 环境辨识，防止连错库 |
+| `profiles.nickname` 唯一索引存在 | fail-closed 之外的第一道保障 |
+| `profiles` 未 FORCE RLS | 否则 SECURITY DEFINER 静默 0 行 |
+| 函数已存在时 owner 与表 owner 一致 | 避免迁移后才发现 owner 错位 |
+| 函数已存在时 `service_role` 可执行 | 否则 EF 全量失败 |
+| 线上跨来源重复昵称审计 | 命中即抛异常，必须先修数据 |
+
+- 通过时输出 `PREFLIGHT PASSED`；任一项失败抛 `EXCEPTION` 并中止。
+- 与迁移内 fail-fast 的分工：preflight 在**迁移之前**跑（此时函数可能还不存在），
+  迁移内 `DO` 块在**建函数之后**跑；两者断言重叠部分是刻意的，部署清单要求**都跑**。
+
+## 2.7 部署清单（上线门禁，留证据；不是合并门禁）
+
+> 这些门禁**不阻塞合并**，但阻塞**上线**。每条都要留档（截图 / 命令输出 / 记录链接），
+> 存档位置由架构师指定；缺证据视为未通过。
+
+| # | 门禁 | 判定标准 | 证据形式 | owner |
+|---|---|---|---|---|
+| G1 | 迁移前置 preflight | §2.6 脚本输出 `PREFLIGHT PASSED` | 命令输出 | 开发工程师 |
+| G2 | 迁移执行 | 两个迁移均执行成功，且迁移日志中出现 `RAISE NOTICE nickname_lookup: ...` 与 `去重语义回归通过` | 迁移日志 | 开发工程师 |
+| G3 | 固定延迟校准 | **50 组对照样本**（不存在 25 / 密码错 25），接近生产负载（并发 ≥ 10、同区域、同实例规格）；**p95 差 < 100 ms** 且 p50 差 < 50 ms；否则上调常量重测 | 样本原始数据 + p50/p95 计算表（回填 §4.4） | 开发工程师 |
+| G4 | 客户端 IP 头实测 | 在 Supabase 平台侧确认 `cf-connecting-ip` / `x-real-ip` **由网关覆盖写入**（客户端伪造被覆盖）；记录实测值 | 两次 `curl`（伪造头 vs 不伪造）的对照输出 | 架构师 |
+| G5 | XFF 兜底可用性 | **若两个平台头都不存在**（G4 证明未被注入），则 `x-forwarded-for` 末项**不可信，不得上线**；必须先确认平台注入头或改为其他可信来源 | G4 结论 + 显式签字 | 架构师 |
+| G6 | `config.toml` 与 linked project 对齐 | `supabase/config.toml` 的 `project_id` 与 `supabase/.temp/project-ref`（`supabase link` 结果）/ 实际 project ref **一致**；`[functions.nickname-login].verify_jwt = false`、`[functions.send-otp].verify_jwt = true` | `supabase projects list` + `cat supabase/.temp/project-ref` 输出 | 开发工程师 |
+| G7 | 网关鉴权抽查 | 不带 `Authorization` 的 `POST /functions/v1/nickname-login` 返回函数业务码（400/401），不是网关 401；`send-otp` 仍是网关 401 | 两条 `curl -i` 输出 | 开发工程师 |
+| G8 | 日志脱敏抽查 | 上线 24h 内抽查：`password` / 验证码 / 邮箱 / token 在函数日志命中数为 0 | 日志检索截图 | 架构师 |
+
+G3 / G4 / G5 任一未通过 → **不得上线**；G1 / G2 / G6 / G7 / G8 未留证据 → 视为未完成。
+
+## 2.8 部署顺序
+
+1. 跑 preflight（G1）；
+2. 执行 `20261216000000_nickname_lookup.sql`（只新增函数，不动旧 RPC）；
+3. 执行 `20261216000100_auth_login_attempts.sql`；
+4. 部署 `nickname-login`（`verify_jwt=false`，secret 配齐），并完成 G4/G6/G7 抽查；
+5. 前端发布（T0），随后做 G3 校准并把结果回填 §4.4；
+6. `send-otp` 不部署、不改动；`c28af01` 在其分支上 revert。
 
 ---
 
@@ -406,34 +501,52 @@ verify_jwt = true    # 保持现状（死代码）
 
 # 四、旧 RPC `get_email_by_nickname` 撤权计划
 
-## 4.1 撤权时点
+## 4.1 撤权时点（v2.1：硬上限收紧到 7 天）
 
-- **T0** = 前端切 EF 的版本发布成功（`origin/main` 含 `authStore` 改造，Pages 部署完成）。
-- 观察期 **≥ 7 天**；硬上限 **T0 + 30 天**（超期需架构师书面延期）。
+- **T0** = B1 上线日（前端切 EF 的版本发布成功：`origin/main` 含 `authStore` 改造，Pages 部署完成）。
+- **硬上限 = T0 + 7 天**，不再是 30 天。原因：窗口期每晚一天，匿名枚举面就多一天；
+  7 天足够覆盖一个完整发布与回滚观察周期。
+
+| 情形 | 撤权时点 |
+|---|---|
+| 旧 RPC 流量**连续 24h < 1%**（占该期全部昵称登录请求） | 可**提前**撤，最早不早于 T0 + 1 天 |
+| 流量在 1% ~ 100% 之间波动 | 继续观察到第 7 天，届时按硬上限执行 |
+| **没有任何流量数据**（日志缺失 / 监控不可用） | **仍按第 7 天执行**，不得以「没有数据」为由延期 |
+| 触发 §4.3 abuse | 24 小时内立即撤，不受上表约束 |
 
 以 2026-12-16 为规划基准（T0 计划 2026-12-20）：
 
 | 节点 | 日期 | 说明 |
 |---|---|---|
-| T0（前端发布） | 2026-12-20 | 见 §2.6 第 4 步 |
-| 最早撤权日 | 2026-12-27 | T0 + 7 天，且 §4.2 三条件同时满足 |
-| 撤权窗口 | 2026-12-27 ~ 2027-01-19 | 硬上限 2027-01-19 = T0 + 30 天 |
-| 计划撤权日 | 2026-12-28 | 留 1 天缓冲核对证据；若条件未满足，逐日复核，最迟 2027-01-19 |
-| 允许 `DROP FUNCTION` | 2027-02-01 之后 | 撤权后再观察一个发布周期，独立迁移 |
+| T0（前端发布） | 2026-12-20 | §2.8 第 5 步 |
+| 最早可撤 | 2026-12-21 | T0 + 1 天，且旧 RPC 连续 24h < 1% |
+| 硬上限 / 最晚撤权日 | **2026-12-27** | T0 + 7 天；无数据也执行 |
+| 允许 `DROP FUNCTION` | 2027-01-04 之后 | 撤权后再观察一个发布周期（7 天），独立迁移 |
 | 登录页文案 | 撤权同日 | 「支持使用邮箱或昵称登录」→「可使用邮箱或昵称登录」 |
 
-T0 每延后一天，上表全部顺延一天；硬上限由 T0 重新计算，不写死日历日。
+T0 每延后一天，上表顺延一天；硬上限始终由 T0 + 7 天计算，不写死日历日。
 
-## 4.2 撤权条件（三条件同时满足）
+## 4.2 撤权条件
 
-1. PostgREST 日志中 `rpc/get_email_by_nickname` 调用量 = 0（或仅剩内部只读探测，
-   且已逐条确认来源）；
+**提前撤权**需同时满足（不满足则等到第 7 天硬上限）：
+
+1. PostgREST 日志中 `rpc/get_email_by_nickname` 调用量**连续 24 小时 < 1%**（相对同期全部
+   昵称登录请求；绝对值应趋近 0，若仍有调用须逐条确认来源为内部探测）；
 2. 昵称登录成功率与 T0 前 7 天基线差 **≤ 0.5 个百分点**；
 3. 旧 bundle 的登录请求占比 **< 0.5%**（按前端版本号/构建哈希区分）。
 
-## 4.3 abuse 触发（立即撤权，不受观察期限制）
+**第 7 天硬上限撤权**：无论上述条件是否满足、无论是否有流量数据，**必须执行**。
 
-出现任一条即在 **24 小时内**执行撤权迁移，不受 §4.2 观察期约束：
+**撤权前后执行权核对（必做）**：撤权迁移执行**前后各查一次**
+`has_function_privilege('anon'|'authenticated', 'public.get_email_by_nickname(text)', 'EXECUTE')`。
+
+- 执行前：记录当前状态（预期为 `true`，因为旧 bundle 回滚路径仍需要）；
+- 执行后：两者必须均为 `false`、`service_role` 为 `true`；否则视为**撤权未完成**，
+  需修复并重新执行，且不得对外宣布已完成。
+
+## 4.3 abuse 触发（立即撤权，不受观察期与硬上限约束）
+
+出现任一条即在 **24 小时内**执行撤权迁移：
 
 | # | 触发条件 | 判定 |
 |---|---|---|
@@ -446,9 +559,10 @@ T0 每延后一天，上表全部顺延一天；硬上限由 T0 重新计算，�
 
 | 角色 | owner | 职责 |
 |---|---|---|
-| 撤权决策 / 条件核对 | **架构师** | 核对 §4.2 三条件与 §4.3 触发，签字确认撤权日 |
-| 撤权迁移执行 | **开发工程师**（本分支实施人） | 新增 `supabase/migrations/2026122xxxxx_revoke_nickname_lookup_anon.sql`，执行并回填结果 |
-| 回滚开关下线确认 | 开发工程师 | 确认客户端不再需要 `legacy` 路径（开关 B 删除需独立发布） |
+| 撤权决策 / 条件核对 | **架构师** | 按 §4.1 判定提前撤或第 7 天撤；核对 §4.2 与 §4.3；签字确认 |
+| 撤权迁移执行 | **开发工程师**（本分支实施人） | 新增 `supabase/migrations/2026122xxxxx_revoke_nickname_lookup_anon.sql`，执行、复验执行权、回填证据 |
+| 执行权复验 | 开发工程师 | 撤权后 `anon/authenticated = false`、`service_role = true` 的查询输出 |
+| 回滚开关下线确认 | 开发工程师 | 确认客户端不再需要 `legacy` 路径（开关 B 删除需独立发布，不晚于第 7 天） |
 | 告警配置 | 架构师 | 限频存储不可用、旧 RPC 调用量异常两条告警 |
 
 撤权迁移（本次**不落地**）：
@@ -489,10 +603,12 @@ grant execute on function public.get_email_by_nickname(text) to service_role;
 | 11 | 回滚开关 A | 503 `NICKNAME_LOGIN_DISABLED`，客户端自动降级成功 | ✅ 双层单测 + mock 冒烟 |
 | 12 | 回滚开关 B | `VITE_NICKNAME_LOGIN_MODE=legacy` 构建后全程不请求 `nickname-login` | ✅ 单测 |
 | 13 | 日志抽查 | 24h 日志中 password / 验证码 / 邮箱 / token 命中 0 | ⏳ 部署后抽查（单测断言日志不含密码与邮箱） |
-| 14 | 迁移断言 | owner 一致、两个 `owner_can_select_*`、`profiles_force_rls=false`、权限断言 | ⏳ 迁移未执行，需在 S0 取证阶段跑 |
-| 15 | 确定性 / 重复昵称 | 同昵称 20 次结果一致；重复昵称返回 `NULL` | ⏳ 迁移未执行，需集成环境验证 |
+| 14 | 迁移断言 | fail-fast `DO` 块全部通过（owner 一致、owner 表权限、未 FORCE RLS、权限位） | ✅ 本地 PostgreSQL 执行通过；破坏态可触发（见 §2.4 实测） |
+| 15 | 确定性 / 重复昵称 | 同昵称 20 次结果一致；跨来源重复返回 `NULL`；同账号双来源仍可登录 | ✅ 后者已本地实测；前者需集成环境补测 |
 | 16 | 伪造 XFF | 首值不生效，取末项/平台头 | ✅ mock 冒烟（两条） |
 | 17 | 工程门禁 | `npm run test` / `npm run build` / `npm run lint` 全绿 | ✅ 见交付报告 |
+| 18 | 桶键 domain separation | 同一字面量当昵称与当 IP 时桶摘要不同 | ✅ mock 冒烟（`限频桶 domain separation`） |
+| 19 | preflight 脚本 | 空库通过；FORCE RLS / 缺唯一约束 / 重复昵称 均抛异常 | ✅ 本地 PostgreSQL 四态实测 |
 
 ---
 
@@ -502,7 +618,7 @@ grant execute on function public.get_email_by_nickname(text) to service_role;
 
 | # | 项 | 原因 |
 |---|---|---|
-| 1 | 旧 RPC 撤权迁移 `2026122xxxxx_revoke_nickname_lookup_anon.sql` | 契约 §4 明确「本次不落地」，需等 T0 + 观察期 |
+| 1 | 旧 RPC 撤权迁移 `2026122xxxxx_revoke_nickname_lookup_anon.sql` | 契约 §4 明确「本次不落地」，需等 T0；最晚 T0 + 7 天（硬上限） |
 | 2 | `DROP FUNCTION get_email_by_nickname` | 撤权后再观察一个发布周期 |
 | 3 | 策略 B（等价假查询 `USE_DUMMY_VERIFY`） | 仅在策略 A 实测抖动 > 100 ms 时启用，当前无实测数据 |
 | 4 | `auth.users` 上 `raw_user_meta_data->>'nickname'` 表达式索引 | Supabase 托管环境对 `auth` schema DDL 有约束，需单独评审 |
@@ -517,7 +633,7 @@ grant execute on function public.get_email_by_nickname(text) to service_role;
 | 1 | 分支基点为 `main` 实际尖端 `f29ad05`，不是 v1 写的 `ca4b714` | 实施时 `main` 已前进 6 个提交（S1 归档 RLS 脚本、数据批次口径修复），从当前 `main` 拉分支才能不丢安全改动；`3c50058` 的父提交是 `ca4b714`，cherry-pick 到 `f29ad05` 无冲突 | 分支 diff 不含 S1 提交（它们在 main 上）；评审时以 `git diff main...HEAD` 为准 |
 | 2 | `nickname_lookup` 函数由 `LANGUAGE sql` 改为 `plpgsql` | 契约新增「重复昵称 fail-closed + 记日志」，`sql` 语言无法条件分支与 `RAISE LOG` | 函数仍为 `STABLE SECURITY DEFINER`，权限与 `search_path` 不变 |
 | 3 | GoTrue 429 映射为 429 `RATE_LIMITED` | v1 只定义「命中本地窗口」出 429；上游限频若映射为 502 会误导客户端重试策略 | 不消耗本地配额，`retry_after` 取上游 `Retry-After`（缺省 60） |
-| 4 | 下线「记住邮箱」持久化（含 UI 勾选） | v2 第 7 条要求「登录成功后清理 `hngk_remember_email`」且「AuthPage 预填逻辑同步改」；若保留写入则清理与预填互相抵消，勾选成为无效控件 | 邮箱登录也需重新输入账号；`rememberEmail`/`setRememberEmail` 从 store 移除 |
+| 4 | 下线「记住邮箱」持久化（含 UI 勾选） | v2 第 7 条要求「登录成功后清理 `hngk_remember_email`」且「AuthPage 预填逻辑同步改」；若保留写入则清理与预填互相抵消，勾选成为无效控件 | 邮箱登录也需重新输入账号；`rememberEmail`/`setRememberEmail` 从 store 移除。**PR 描述需标注**：「登录页不再预填、复选框移除；后续若要恢复，应改为『记住昵称』而不是记住邮箱」 |
 | 5 | Edge Function 不使用 `@supabase/supabase-js`，改用裸 `fetch` | 契约要求 `deno check` + 本地 mock 冒烟；零远程 import 才能离线执行 | 代码量略增（手写 PostgREST/GoTrue 请求），但无版本漂移 |
 | 6 | 成功路径 `ok` 计数为 best effort | 阻断开起来会把「限频记录故障」升级为「全体登录失败」；而失败路径仍严格 fail-closed | 极端情况下 IP 桶少计成功次数，昵称桶不受影响 |
 
@@ -527,18 +643,19 @@ grant execute on function public.get_email_by_nickname(text) to service_role;
 
 | 文件 | 说明 |
 |---|---|
-| `supabase/migrations/20261216000000_nickname_lookup.sql` | cherry-pick `3c50058` 后改名 + 三处修正 + 重复昵称 fail-closed |
-| `supabase/migrations/20261216000100_auth_login_attempts.sql` | 限频表（RLS 开、零策略、仅 service_role） |
+| `supabase/migrations/20261216000000_nickname_lookup.sql` | cherry-pick `3c50058` 后改名 + 三处修正 + 跨来源重复昵称 fail-closed + fail-fast 核对 + 两条可执行验证 |
+| `supabase/migrations/20261216000100_auth_login_attempts.sql` | 限频表（RLS 开、零策略、仅 service_role），列注释写明桶键前缀口径 |
+| `supabase/preflight/20261216_nickname_lookup_preflight.sql` | 上线前只读 preflight（部署清单 G1 必跑） |
 | `supabase/config.toml` | 逐函数 `verify_jwt` |
 | `supabase/functions/nickname-login/config.ts` | 常量、窗口、Origin/IP 头/回滚开关读取 |
 | `supabase/functions/nickname-login/http.ts` | CORS、响应封套、哈希、IP 取信、日志唯一出口 |
-| `supabase/functions/nickname-login/rateLimit.ts` | 三桶五窗口、fail-closed、惰性清理 |
+| `supabase/functions/nickname-login/rateLimit.ts` | 三桶五窗口 + `BUCKET_HASH_PREFIX`/`buildLoginBuckets`、fail-closed、惰性清理 |
 | `supabase/functions/nickname-login/index.ts` | 入口、参数校验、固定延迟、canonical 昵称 |
-| `supabase/functions/nickname-login/smoke_test.ts` | 12 条 mock 冒烟（Deno test） |
+| `supabase/functions/nickname-login/smoke_test.ts` | 13 条 mock 冒烟（Deno test，含 domain separation 用例） |
 | `src/store/authStore.ts` | 昵称分支改 EF、移除公开 API、错误码映射、邮箱缓存清理 |
 | `src/pages/AuthPage.tsx` | 去掉邮箱预填与「记住邮箱」 |
 | `src/vite-env.d.ts` | `VITE_NICKNAME_LOGIN_MODE` 声明 |
-| `src/store/authStore.nicknameLogin.test.ts` | 昵称登录 9 条用例 |
+| `src/store/authStore.nicknameLogin.test.ts` | 昵称登录 10 条用例 |
 
 ## 附录 A：证据索引
 
@@ -550,4 +667,5 @@ grant execute on function public.get_email_by_nickname(text) to service_role;
 | RLS 单一真源（profiles 仅 authenticated） | `supabase/migrations/20261215000000_rls_single_source.sql` L100–L113 |
 | 客户端改造 | `src/store/authStore.ts`、`src/pages/AuthPage.tsx` |
 | Edge Function | `supabase/functions/nickname-login/` |
+| 上线前 preflight | `supabase/preflight/20261216_nickname_lookup_preflight.sql` |
 | 冒烟 | `deno test supabase/functions/nickname-login/` |
