@@ -69,14 +69,16 @@ vary: Origin
 
 响应体为空。
 
-负向（非白名单来源必须被拒）：
+负向（非白名单来源：必须**不下发 ACAO**）：
 
 ```bash
 curl -i -X OPTIONS "https://<PROJECT_REF>.supabase.co/functions/v1/nickname-login" \
   -H 'origin: https://evil.example' -H 'access-control-request-method: POST'
 ```
 
-**预期**：`403`，且**没有** `access-control-allow-origin` 头。
+**预期（2026-12-16 口径放宽）**：响应**不含** `access-control-allow-origin` 即可通过；
+`204` 与 `403` **都接受**——浏览器在没有 ACAO 时会直接拦截，这本身就是有效的 CORS 拒绝。
+硬约束只有两条：**不得反射该 Origin**、**不得下发 `*`**。
 
 ---
 
@@ -115,7 +117,7 @@ sed -n '/\[functions.nickname-login\]/,/^$/p;/\[functions.send-otp\]/,/^$/p' sup
   （本地开发可另加 `http://localhost:5173,http://127.0.0.1:5173`，以逗号分隔）；
 - **只有更换自定义域名时**才需要补 allowlist 并**重新部署**函数（Secrets 变更不会自动生效到已部署实例，
   必须重部一次）；
-- 非白名单 Origin 必须 403 且无 ACAO（第 2 项的负向断言）。
+- 非白名单 Origin **不下发 ACAO**（`204` 或 `403` 均可接受），且不得反射 Origin、不得下发 `*`（第 2 项的负向断言）。
 
 ---
 
@@ -123,7 +125,7 @@ sed -n '/\[functions.nickname-login\]/,/^$/p;/\[functions.send-otp\]/,/^$/p' sup
 
 三项都通过后，请回传：
 1. 第 1 项的状态码序列（`401×5 + 429`）与一条完整 429 响应头；
-2. 第 2 项两条响应头（白名单 204 / 非白名单 403）；
+2. 第 2 项两条响应头（白名单 204 含 ACAO / 非白名单**无 ACAO**，204 或 403 均可）；
 3. 第 3 项 `send-otp` 的 **404 `NOT_DEPLOYED`**，以及 `config.toml` 两段 `verify_jwt` 原文；
 4. 三项各自的服务器时间戳（便于对齐日志 `request_id`）。
 

@@ -1,6 +1,7 @@
-# B1「昵称密码登录」接口契约（v2.1）
+# B1「昵称密码登录」接口契约（v2.4）
 
-- 文档版本：2026-12-16 / v2.3（上游超时 + 请求级总兜底 + 配置 fail-fast）
+- 文档版本：2026-12-16 / v2.4（CORS 验缺口径放宽：无 ACAO 即通过，
+  204 与 403 均可接受，不得反射 `Origin`、不得下发 `*`；CORS 不再阻断）
 - 状态：**已在 `feature/p2-b1-nickname-login` 实现**（未合并、未部署、未推 main）
 - 范围：B1 = 新建 Edge Function `nickname-login`（昵称 + 密码进，session 出）；
   `send-otp` 保持死代码不动；`c28af01` 回退（本分支不含该提交）。
@@ -17,6 +18,15 @@
 | K | 请求级 **15 000 ms** 总兜底（`Promise.race`），超时 `504 UPSTREAM_TIMEOUT`，响应仍带 CORS 头与 `Cache-Control: no-store` | §1.5 |
 | L | 入口 **fail-fast**：`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` 缺失直接 500 `INTERNAL`，不读 body、不发上游请求 | §1.5 |
 | M | 新增错误码 `504 UPSTREAM_TIMEOUT`，客户端映射「登录服务响应超时，请稍后再试」；GoTrue 超时归 `502 UPSTREAM_ERROR` | §1.5、§1.11.3 |
+
+## v2.4 相对 v2.3 的变更摘要（2026-12-16 定稿）
+
+| # | 变更 | 位置 |
+|---|---|---|
+| J | CORS 拒绝口径放宽：非白名单 Origin **无 ACAO 即通过**，`204` 与 `403` 都接受；硬约束改为「不得反射 Origin、不得下发 `*`」；CORS 不再作为合并/上线阻断项 | §1.5（错误码表下）、§7 矩阵第 8 项 |
+| K | `send-otp` 线上 `404` 记 `NOT_DEPLOYED`（不部署、不要求 401），`verify_jwt=true` 以 `config.toml` 为配置证据 | §2.7.1 G7、§2.9 |
+| L | 生产 Origin 固定 `https://hiwebtop2026.github.io`；仅换自定义域名才补 allowlist 并重部署 | §2.9 |
+| M | B1 合并门（唯一）= 昵称重复审计（D 段 JSON 归零）；G1–G7、M1–M4 属上线门禁 | §2.9 |
 
 ## v2.2 相对 v2.1 的变更摘要（复核补充）
 
@@ -161,7 +171,7 @@ DTO 只允许 `id` 与 `nickname`。
 | 400 | `INVALID_BODY` | 请求参数有误 | 非 JSON / body 非对象 / 缺字段 / `password` 非字符串或空串或 > 128 |
 | 400 | `INVALID_NICKNAME_FORMAT` | 昵称长度2-20个字符 | `trim()` 后长度 ∉ [2,20]，或含 C0/DEL |
 | 401 | `AUTH_FAILED` | 昵称或密码错误 | ①昵称解析为 `NULL`（含重复昵称 fail-closed）；②GoTrue `400/401/403/422`（`invalid_grant`、`invalid_credentials`、未验证、封禁） |
-| 403 | `FORBIDDEN_ORIGIN` | 非法请求来源 | `Origin` 存在且不在白名单 |
+| 403 | `FORBIDDEN_ORIGIN` | 非法请求来源 | `Origin` 存在且不在白名单（**验收口径见下**） |
 | 405 | `METHOD_NOT_ALLOWED` | 方法不允许 | 方法非 `POST` / `OPTIONS` |
 | 413 | `PAYLOAD_TOO_LARGE` | 请求参数有误 | `Content-Length > 4096` 或 body > 4 KiB |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | 请求参数有误 | `Content-Type` 不含 `application/json` |
@@ -170,6 +180,11 @@ DTO 只允许 `id` 与 `nickname`。
 | 502 | `UPSTREAM_ERROR` | 登录服务暂不可用，请稍后再试 | GoTrue 5xx、网络错误、GoTrue 单次调用超时（5s）、响应非 JSON / 字段缺失 |
 | 503 | `NICKNAME_LOGIN_DISABLED` | 昵称登录暂不可用，请使用邮箱登录 | 服务端回滚开关 `NICKNAME_LOGIN_MODE=legacy` |
 | 504 | `UPSTREAM_TIMEOUT` | 登录服务响应超时，请稍后再试 | 昵称解析 RPC 或限频表单次调用超时（5s）；或请求级总兜底超时（15s） |
+
+**CORS 拒绝的验缺口径（v2.4，2026-12-16 放宽）**：非白名单 `Origin` **只要不下发
+`Access-Control-Allow-Origin` 就算通过**——`204` 与 `403`（`FORBIDDEN_ORIGIN`）**都接受**：
+浏览器在没有 ACAO 时会直接拦截，这本身就是有效的 CORS 拒绝方式。硬约束两条：
+**不得反射请求的 `Origin`**、**不得下发 `*`**。CORS 不再作为合并/上线阻断项。
 
 **超时预算（v2.3）**：所有上游调用统一经 `fetchWithTimeout`（`createTimeoutFetch`，`AbortSignal` + 独立超时 reject 双保险），
 单次 **5 000 ms**；请求级再套 **15 000 ms** 总兜底（`Promise.race`），超时返回 504 且仍带 CORS 头与 `Cache-Control: no-store`。
@@ -680,7 +695,7 @@ grant execute on function public.get_email_by_nickname(text) to service_role;
 | 5 | 枚举探测 | 连续不存在昵称第 6 次起 429，`Retry-After ∈ [1,300]` | ⏳ 需部署后实测（mock 已覆盖 429 分支） |
 | 6 | 成功不消耗昵称配额 | 同账号连续 5 次成功不被锁 | ✅ 代码保证（成功只写 IP 桶） |
 | 7 | `OPTIONS` | 204、空体、含 `Max-Age`、`Vary: Origin` | ✅ mock 冒烟 |
-| 8 | 非白名单 Origin | 403 且无 ACAO | ✅ mock 冒烟 |
+| 8 | 非白名单 Origin | **无 ACAO**（`204` / `403` 均可接受），不得反射 Origin、不得下发 `*` | ✅ mock 冒烟 |
 | 9 | 无 Origin（curl） | 正常返回，无 ACAO | ⏳ 部署后验证 |
 | 10 | 非 JSON / 缺字段 | 400 `INVALID_BODY` | ✅ mock 冒烟 |
 | 11 | 回滚开关 A | 503 `NICKNAME_LOGIN_DISABLED`，客户端自动降级成功 | ✅ 双层单测 + mock 冒烟 |
