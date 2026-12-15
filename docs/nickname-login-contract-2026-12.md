@@ -27,6 +27,7 @@
 | K | `send-otp` 线上 `404` 记 `NOT_DEPLOYED`（不部署、不要求 401），`verify_jwt=true` 以 `config.toml` 为配置证据 | §2.7.1 G7、§2.9 |
 | L | 生产 Origin 固定 `https://hiwebtop2026.github.io`；仅换自定义域名才补 allowlist 并重部署 | §2.9 |
 | M | B1 合并门（唯一）= 昵称重复审计（D 段 JSON 归零）；G1–G7、M1–M4 属上线门禁 | §2.9 |
+| N | `supabase/config.toml` 与 `main`（PR #23）合并：去掉 `project_id`，仅保留逐函数 `verify_jwt`；G6 改为校验 linked project 与部署 target 一致 | §三、§2.7.1 G6 |
 
 ## v2.2 相对 v2.1 的变更摘要（复核补充）
 
@@ -510,7 +511,7 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
 | G3 | 固定延迟校准（**发布前**） | **50 组**对照样本（不存在 25 / 密码错 25），**在前端发布前直接压 EF**（`curl` 直连 `functions/v1/nickname-login`，不经过页面）；先用 `config.ts` 里的初始值 400 ms 测量，达标后把最终值写回**代码常量** `AUTH_FAILED_FLOOR_MS` 并重新部署函数（**常量不是 secret**，只能改代码重部），再发布前端；接近生产负载（并发 ≥ 10、同区域、同实例规格）；**p95 差 < 100 ms** 且 p50 差 < 50 ms；否则上调常量重测 | 样本原始数据 + p50/p95 计算表（回填 §4.4）+ 常量变更的 commit / 部署记录 | 开发工程师 |
 | G4 | 客户端 IP 头实测 | 在 Supabase 平台侧确认 `cf-connecting-ip` / `x-real-ip` **由网关覆盖写入**（客户端伪造被覆盖）；记录实测值 | 两次 `curl`（伪造头 vs 不伪造）的对照输出 | 架构师 |
 | G5 | XFF 兜底可用性 | **若两个平台头都不存在**（G4 证明未被注入），则 `x-forwarded-for` 末项**不可信，不得上线**；必须先确认平台注入头或改为其他可信来源 | G4 结论 + 显式签字 | 架构师 |
-| G6 | `config.toml` 与 linked project 对齐 | `supabase/config.toml` 的 `project_id` 与 `supabase/.temp/project-ref`（`supabase link` 结果）/ 实际 project ref **一致**；`[functions.nickname-login].verify_jwt = false`、`[functions.send-otp].verify_jwt = true` | `supabase projects list` + `cat supabase/.temp/project-ref` 输出 | 开发工程师 |
+| G6 | `config.toml` 与 linked project 对齐 | `supabase/config.toml` **只声明逐函数 `verify_jwt`、不含 `project_id`**；`supabase/.temp/project-ref`（`supabase link` 结果）与实际部署 target **一致**；`[functions.nickname-login].verify_jwt = false`、`[functions.send-otp].verify_jwt = true` | `supabase projects list` + `cat supabase/.temp/project-ref` + `cat supabase/config.toml` 输出 | 开发工程师 |
 | G7 | 网关鉴权抽查 | 不带 `Authorization` 的 `POST /functions/v1/nickname-login` 返回函数业务码（400/401），不是网关 401；`send-otp` 返回 **404 `NOT_DEPLOYED`** 即通过（死代码不部署，**不要求 401**），其 `verify_jwt = true` 以 `config.toml` 为配置证据 | 一条 `curl -i` + `config.toml` 两段原文 | 开发工程师 |
 
 **判定**：G1–G7 任一条未通过或未留证据 → **不得发布前端**（不得进入 T0）。
@@ -568,8 +569,6 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
 # 三、`supabase/config.toml`（逐函数 verify_jwt）
 
 ```toml
-project_id = "hngk2026"
-
 [functions.nickname-login]
 enabled = true
 verify_jwt = false   # 登录前无 session；不得改为 true
@@ -578,6 +577,10 @@ verify_jwt = false   # 登录前无 session；不得改为 true
 enabled = true
 verify_jwt = true    # 保持现状（死代码）
 ```
+
+> 不写 `project_id`：`main`（PR #23）已定「config.toml 不提交 project_id / 项目 ref / 密钥」，
+> 目标项目一律由 `supabase link --project-ref <ref>` 或命令行参数显式指定。G6 只校验
+> linked project 与**实际部署目标**一致，不再比对文件里的 `project_id`。
 
 | 规则 | 说明 |
 |---|---|
