@@ -46,7 +46,7 @@
 | 层 | 应有职责 | 现有文件 | 现状问题 |
 |---|---|---|---|
 | L0 基座 | 客户端单例、常量配置、静态字典 | `lib/supabase.ts`(31)、`config/examYearConfig`(44)、`config/strategyConfig`(71)、`config/probabilityCalibration`(49)、`data/{provinceConfigs, universityLevels, universityWebsites}` | 基本纯净；**但 `data/schoolData.ts` 是 1.0 MB 业务数据，被当作常量静态 import** |
-| L1 I/O | 只做「Supabase 查询 + 分页 + 缓存」，不写业务规则 | `services/*`(4 个文件) | 分页循环在 4 个文件里复制了 12 遍；`score_distribution` 无分页；缓存 TTL 实现有缺陷 |
+| L1 I/O | 只做「Supabase 查询 + 分页 + 缓存」，不写业务规则 | `services/*`(4 个文件) | 分页循环在 3 个文件里复制了 9 处（实读 `while (true)`：admission 4、major 3、MajorScorePage 2）；`score_distribution` 无分页；缓存 TTL 实现有缺陷 |
 | L2 领域 | 纯函数：选科解析、等效分、概率、档位、名额分配 | `utils/dataUtils.ts`、`utils/trendAnalyzer.ts`、`utils/majorRecommender.ts`、`utils/volunteerUtils.ts` | **纯算法与 I/O 编排、Excel 导入导出混在同一层**；`dataUtils` 反向动态 import 服务层 |
 | L3 状态 | 组合领域结果，暴露给 UI | `store/appStore.ts`、`authStore.ts`、`usageStore.ts` | `appStore` 同时承担偏好、数据集加载、结果、主题、位次 5 类状态 |
 | L4 UI | 只负责渲染与交互 | `pages/*`、`components/*` | 页面直接 import services + data，自行拼查询与筛选 |
