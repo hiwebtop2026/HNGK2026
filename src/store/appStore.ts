@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { SchoolScore, VolunteerResult } from '../utils/volunteerUtils';
 import { loadSchoolDataFromSupabase } from '../utils/supabaseDataLoader';
-import { AVAILABLE_REGIONS } from '../data/schoolData';
+import { AVAILABLE_REGIONS } from '../data/schoolMeta';
 import { getProvinceConfig, type ProvinceConfig } from '../data/provinceConfigs';
 import { STRATEGY_CONFIGS, type StrategyType } from '../config/strategyConfig';
 

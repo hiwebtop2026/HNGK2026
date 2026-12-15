@@ -1,12 +1,15 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { HashRouter as Router, Routes, Route, useLocation, Link } from 'react-router-dom';
 import { HomePage } from '@/pages/HomePage';
-import { ResultPage } from '@/pages/ResultPage';
-import { AuthPage } from '@/pages/AuthPage';
-import { MajorScorePage } from '@/pages/MajorScorePage';
-import AnalysisPage from '@/pages/AnalysisPage';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+
+// 路由级代码分割：首页保持同步加载，其余页面按访问时加载，
+// 避免把分析/结果/专业分数/登录页的代码塞进首屏主包。
+const ResultPage = lazy(() => import('@/pages/ResultPage').then(m => ({ default: m.ResultPage })));
+const AuthPage = lazy(() => import('@/pages/AuthPage').then(m => ({ default: m.AuthPage })));
+const MajorScorePage = lazy(() => import('@/pages/MajorScorePage').then(m => ({ default: m.MajorScorePage })));
+const AnalysisPage = lazy(() => import('@/pages/AnalysisPage'));
 
 const APP_TITLE = '智能高考志愿助理';
 
@@ -39,40 +42,51 @@ function NotFoundPage() {
   );
 }
 
+/** 路由懒加载时的占位 */
+function RouteFallback() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-500" />
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <Router>
         <TitleSetter />
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/auth" element={<AuthPage />} />
-          <Route
-            path="/result"
-            element={
-              <ProtectedRoute>
-                <ResultPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/analysis"
-            element={
-              <ProtectedRoute>
-                <AnalysisPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/majorscore"
-            element={
-              <ProtectedRoute>
-                <MajorScorePage />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/auth" element={<AuthPage />} />
+            <Route
+              path="/result"
+              element={
+                <ProtectedRoute>
+                  <ResultPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/analysis"
+              element={
+                <ProtectedRoute>
+                  <AnalysisPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/majorscore"
+              element={
+                <ProtectedRoute>
+                  <MajorScorePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
       </Router>
     </ErrorBoundary>
   );

@@ -83,6 +83,43 @@ describe('cacheService', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('空数组结果不写入缓存，避免一次失败在 TTL 内持续返回空数据', async () => {
+    const fetcher = vi.fn(async () => []);
+
+    await cacheService.get('demo', fetcher, 'empty');
+    await cacheService.get('demo', fetcher, 'empty');
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem('gaokao_cache:demo:["empty"]')).toBeNull();
+  });
+
+  it('持久化缓存未过期时命中，不重新执行 fetcher', async () => {
+    localStorage.setItem(
+      'gaokao_cache:demo:["persisted"]',
+      JSON.stringify({ data: { from: 'localStorage' }, timestamp: Date.now() }),
+    );
+    const fetcher = vi.fn(async () => ({ from: 'network' }));
+
+    const value = await cacheService.get('demo', fetcher, 'persisted');
+
+    expect(value).toEqual({ from: 'localStorage' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('持久化缓存超过 TTL 后被视为过期并重新拉取', async () => {
+    localStorage.setItem(
+      'gaokao_cache:demo:["stale"]',
+      JSON.stringify({ data: 'old', timestamp: Date.now() - 31 * 60 * 1000 }),
+    );
+    const fetcher = vi.fn(async () => 'fresh');
+
+    const value = await cacheService.get('demo', fetcher, 'stale');
+
+    expect(value).toBe('fresh');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('gaokao_cache:demo:["stale"]')).not.toBeNull();
+  });
+
   it('缓存写入 localStorage，重新加载模块后仍可命中', async () => {
     const fetcher = vi.fn(async () => ({ persisted: true }));
     await cacheService.get('persist', fetcher, 'k');

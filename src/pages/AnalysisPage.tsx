@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
 import { useAuthStore } from '../store/authStore';
-import { SCHOOL_DATA } from '../data/schoolData';
+import { loadStaticSchoolData } from '../data/schoolDataLoader';
 import type { SchoolScore } from '../utils/dataUtils';
 import { getRefScore } from '../utils/dataUtils';
 import { calculateTrendAnalysis, calculateAdmissionProbability } from '../utils/trendAnalyzer';
@@ -55,9 +55,14 @@ export default function AnalysisPage() {
   const [selectedSchool, setSelectedSchool] = useState<SchoolAnalysis | null>(null);
 
   useEffect(() => {
-    const loadData = () => {
+    let cancelled = false;
+
+    const loadData = async () => {
       try {
-        const processed = SCHOOL_DATA.map(s => {
+        // 约 1MB 的静态明细按需加载（独立 chunk），不进入首屏主包
+        const data = await loadStaticSchoolData();
+        if (cancelled) return;
+        const processed = data.map(s => {
           const refScore = getRefScore(s.score2026 ?? null, s.score2025, s.score2024);
           const trendAnalysis = calculateTrendAnalysis(s.score2026 ?? null, s.score2025, s.score2024);
           const probFactors = calculateAdmissionProbability(refScore, baseScore, s.score2026 ?? null, s.score2025, s.score2024);
@@ -67,10 +72,14 @@ export default function AnalysisPage() {
       } catch (error) {
         console.error('Failed to load data:', error);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     loadData();
+
+    return () => {
+      cancelled = true;
+    };
   }, [baseScore]);
 
   const upTrendCount = schools.filter(s => s.trendAnalysis.trend === 'up').length;

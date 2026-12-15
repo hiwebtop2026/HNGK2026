@@ -11,6 +11,10 @@ function getCacheKey(prefix: string, ...args: unknown[]): string {
   return `${prefix}:${JSON.stringify(args)}`;
 }
 
+function isExpired(entry: CacheEntry): boolean {
+  return Date.now() - entry.timestamp > CACHE_DURATION;
+}
+
 function getFromCache<T>(key: string): T | null {
   const entry = cache.get(key);
   if (!entry) {
@@ -18,6 +22,11 @@ function getFromCache<T>(key: string): T | null {
       const stored = localStorage.getItem(key);
       if (stored) {
         const parsed = JSON.parse(stored) as CacheEntry;
+        // 持久化缓存同样要校验 TTL，否则刷新页面后会一直命中过期数据
+        if (isExpired(parsed)) {
+          localStorage.removeItem(key);
+          return null;
+        }
         cache.set(key, parsed);
         return parsed.data as T;
       }
@@ -27,13 +36,19 @@ function getFromCache<T>(key: string): T | null {
     return null;
   }
   
-  if (Date.now() - entry.timestamp > CACHE_DURATION) {
+  if (isExpired(entry)) {
     cache.delete(key);
     localStorage.removeItem(key);
     return null;
   }
   
   return entry.data as T;
+}
+
+// 空数组视为“本次没有拿到数据”（如网络抖动、云端尚未导入），不写入缓存：
+// 否则一次失败会在 TTL 内持续返回空结果，页面看起来像“数据丢了”。
+function isEmptyResult(data: unknown): boolean {
+  return Array.isArray(data) && data.length === 0;
 }
 
 function setCache(key: string, data: unknown): void {
@@ -103,7 +118,9 @@ export const cacheService = {
     }
     
     const data = await fetcher();
-    setCache(key, data);
+    if (!isEmptyResult(data)) {
+      setCache(key, data);
+    }
     return data;
   },
   

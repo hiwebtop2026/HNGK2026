@@ -13,7 +13,8 @@ import { filterSchoolsAsync, loadSchoolDataFromExcel, extractSchoolNameKey } fro
 import { MAJOR_CATEGORIES, matchMajorCategories, SUBJECT_LIST, isSubjectMatch, getRefScore } from '../utils/dataUtils';
 import { fetchRankInfo } from '../utils/dataUtils';
 import { TARGET_YEAR } from '../config/examYearConfig';
-import { SCHOOL_DATA, PROVINCES, SCHOOL_LEVELS, SCHOOL_NATURES, REGION_GROUPS } from '../data/schoolData';
+import { PROVINCES, SCHOOL_LEVELS, SCHOOL_NATURES, REGION_GROUPS, type SchoolScore } from '../data/schoolMeta';
+import { loadStaticSchoolData } from '../data/schoolDataLoader';
 import { ALL_MAJORS, MAJOR_CATEGORIES as ALL_MAJOR_CATEGORIES, getMajorsByCategory } from '../data/majorData';
 import { STRATEGY_CONFIGS, type StrategyType } from '../store/appStore';
 import { majorScoreService } from '../services/majorScoreService';
@@ -118,6 +119,8 @@ export function HomePage() {
   const [showMajorModal, setShowMajorModal] = useState(false);
   const [selectedMajorForModal, setSelectedMajorForModal] = useState('');
   const [availableCount, setAvailableCount] = useState(0);
+  // 云端数据为空时使用的本地静态兜底数据（约 1MB，按需动态加载，不进入首屏包）
+  const [localSchoolData, setLocalSchoolData] = useState<SchoolScore[]>([]);
 
   // 检查认证状态并设置页面标题
   useEffect(() => {
@@ -133,9 +136,26 @@ export function HomePage() {
     // 坏缓存（空结果）场景下按需清理。
 
     const state = useAppStore.getState();
-    if (state.schoolData.length === 0) {
-      loadFromSupabase(state.currentRegion);
-    }
+    if (state.schoolData.length > 0) return;
+
+    let cancelled = false;
+    loadFromSupabase(state.currentRegion).finally(() => {
+      if (cancelled) return;
+      // 云端加载完成仍为空时，才按需加载本地静态明细兜底：
+      // 正常情况下不下载这 1MB 数据，避免影响首屏。
+      if (useAppStore.getState().schoolData.length === 0) {
+        loadStaticSchoolData()
+          .then(data => {
+            if (!cancelled) setLocalSchoolData(data);
+          })
+          .catch(() => {
+            // 本地兜底数据加载失败不影响主流程
+          });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
     // 仅在首次挂载时执行
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -198,7 +218,7 @@ export function HomePage() {
   
   useEffect(() => {
     const calculateAvailableCount = async () => {
-      const data = schoolData.length > 0 ? schoolData : SCHOOL_DATA;
+      const data = schoolData.length > 0 ? schoolData : localSchoolData;
       
       const is3Plus3Mode = provinceConfig?.examMode === '3+3';
       
@@ -289,16 +309,16 @@ export function HomePage() {
     };
     
     calculateAvailableCount();
-  }, [baseScore, scoreRange, subject, selectedLevels, selectedNatures, selectedProvinces, selectedMajorCategories, schoolData, provinceConfig, selectedSubjects, currentRegion, selectedMajors, excludedMajors]);
+  }, [baseScore, scoreRange, subject, selectedLevels, selectedNatures, selectedProvinces, selectedMajorCategories, schoolData, localSchoolData, provinceConfig, selectedSubjects, currentRegion, selectedMajors, excludedMajors]);
   
   const volunteerOptions = [15, 20, 30, 45];
 
   // 当前数据源若只包含一个省份，province 字段表示招生省份而非院校所在地，
   // 地域筛选无法生效，界面上应明确禁用而不是让用户以为筛选失败。
   const provinceFilterEnabled = useMemo(() => {
-    const data = schoolData.length > 0 ? schoolData : SCHOOL_DATA;
+    const data = schoolData.length > 0 ? schoolData : localSchoolData;
     return new Set(data.map(s => s.province)).size > 1;
-  }, [schoolData]);
+  }, [schoolData, localSchoolData]);
 
   const isSubjectSelectionValid = useMemo(() => {
     if (!provinceConfig) return false;

@@ -17,12 +17,17 @@ function getSchoolLevel(schoolName: string): string {
 }
 
 export async function loadSchoolDataFromSupabase(province: string = '海南'): Promise<SchoolScore[]> {
+  // 结果按省份缓存（30 分钟 TTL，内存 + localStorage 双层）。
+  // 此前这里无条件 cacheService.clear()，导致每次进首页都清空全部缓存、
+  // 二次进入也要重新分页拉取投档数据；现改为交给 TTL 自然过期。
+  // 若刚完成数据导入需要立即生效，可调用：
+  //   cacheService.invalidate('loadSchoolData', province)
+  return cacheService.get('loadSchoolData', () => loadAndAggregateSchoolData(province), province);
+}
+
+async function loadAndAggregateSchoolData(province: string): Promise<SchoolScore[]> {
   if (import.meta.env.DEV) console.log(`[DEBUG] ==================== 开始加载${province}数据 ====================`);
-  
-  // 仅清除项目缓存前缀（gaokao_cache:*），保留用户偏好、主题、登录等业务数据
-  cacheService.clear();
-  if (import.meta.env.DEV) console.log(`[DEBUG] 缓存已清除`);
-  
+
   const result: Map<string, SchoolScore> = new Map();
   
   // 投档表按“院校专业组”加载：每个专业组有独立的投档线，
