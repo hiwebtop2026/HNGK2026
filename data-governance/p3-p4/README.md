@@ -59,6 +59,8 @@
 4. supabase/verify_rls.sql 验证
 ```
 
+> 🔴 **`20261215000000_rls_single_source.sql` 是已应用迁移，`supabase db push` 不会对已有库重跑。** 已有库必须手工重跑该文件（SQL Editor / psql）；否则本次 fail-fast 补丁与 `volunteer_plans` 清理**只对 fresh 环境生效**，已有库仍是旧行为（静默跳过 + 旧目标表清单）。
+
 ### 2.3 P3 生成步骤（需要只读连接的机器）
 
 ```bash
@@ -83,6 +85,8 @@ P0 有两份，仅事务行不同，由 `p0/check_p0_tx_drift.sh` 校验：
 | --- | --- | --- |
 | CLI 版 | `supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql` | 无 `BEGIN/COMMIT`，供 `supabase db push` |
 | SQL Editor 版 | `p0/sql_editor/20261216000200_p0_auth_otps_lockdown.sql` | 带 `BEGIN/COMMIT`，供 Dashboard 整段执行 |
+
+> ⚠️ **fail-fast 前置检查（`20261215000000`）把 `auth_otps` 列为必需表；当前保留该表。** 若后续退役 `auth_otps`，必须同步删除该检查项（以及 `supabase/verify_rls.sql` 的目标表清单），否则所有环境都会因缺表而迁移失败。
 
 ## 3. 幂等性
 
@@ -216,6 +220,8 @@ ORDER BY tablename, policyname;
 
 > 🔴 **P0 只对已有 `auth_otps` 的环境执行。新环境必须先执行 P3 建表；否则 P0 会在预检处 `RAISE EXCEPTION`，整批迁移被中断。** 正确顺序是 P3 建表 → RLS → P4 → P0。若决定退役 `auth_otps`，删除 P0 而不是跳过。
 >
+> 🔴 **`20261215000000_rls_single_source.sql` 是已应用迁移，`supabase db push` 不会对已有库重跑。** 已有库必须手工重跑该文件；否则 fail-fast 与 `volunteer_plans` 清理只对 fresh 环境生效。fail-fast 前置检查目前把 `auth_otps` 列为必需表；若后续退役该表，须同步修改检查项与 `verify_rls.sql` 清单。
+>
 > 🔴 **P4 必须先在可连库的 staging 验证，不能直接上生产。** 用 fresh（按仓库脚本全新建）/ 旧版（执行过 `supabase_admission_scores.sql`）/ 现网（执行过 `supabase_add_province.sql`）三种起始状态各跑两遍，确认第二遍幂等、无 `cannot drop columns` / `cannot change name`、三视图 `reloptions` 均含 `security_invoker=true`。
 >
 > 🔴 **PGlite 不能替代 Supabase 的 RLS/授权行为验证。** PGlite 只验证了 SQL 语法、`CREATE OR REPLACE VIEW` 的 reloptions 语义和幂等性；它没有 Supabase 的 `anon`/`authenticated`/`service_role` 角色体系、默认 GRANT、PostgREST 暴露面与真实策略数据。P4 涉及的 `security_invoker` 实际读行为必须在 staging 用 anon key 做端到端查询验证（本仓库当前环境不具备该连接）。
@@ -239,3 +245,32 @@ ORDER BY tablename, policyname;
 - [ ] anon 查询三视图非空、无 42501
 - [ ] P3 生成并应用后，P0 自检通过（anon/authenticated 表级+列级权限均为 false）
 - [ ] `p0/check_p0_tx_drift.sh` 通过（两版去掉事务行后 sha256 一致）
+
+## 9. PR 描述模板（数据层）
+
+> 复制到 PR 描述，按实际勾选；不适用的条目写明原因。
+
+```markdown
+## 数据层变更
+
+### 变更摘要
+- P0：auth_otps 止血（RLS + 表级/列级权限收回 + 仅 service_role）
+- P4：三个统计视图收敛为含 province + security_invoker 的唯一版本
+- RLS fail-fast 与 volunteer_plans 清理
+
+### 部署前确认（必须逐项勾选）
+- [ ] `20261215000000_rls_single_source.sql` 是**已应用迁移**，`supabase db push` 不会对已有库重跑；本 PR 已在所有已有库**手工重跑**该文件，否则 fail-fast 与 volunteer_plans 清理只对 fresh 环境生效
+- [ ] fail-fast 前置检查把 `auth_otps` 列为**必需表**，本次保留该表；若退役 auth_otps，已同步修改 `20261215000000` 的检查项与 `supabase/verify_rls.sql` 的目标表清单（当前不适用）
+- [ ] P0 只对已有 auth_otps 的环境执行；新环境已先执行 P3 建表（否则整批迁移会被 `RAISE EXCEPTION` 中断）
+- [ ] P4 已在可连库 staging 按 fresh / 旧版 / 现网三态各跑两遍
+- [ ] §8.1 三张基表 anon SELECT 权限与策略已核查；缺失已先补策略
+- [ ] `p0/check_p0_tx_drift.sh` 通过
+- [ ] 根目录旧视图脚本已按 §5.2 删除视图段并归档
+
+### 回滚
+- P4：`ALTER VIEW ... RESET (security_invoker)`；province 列需先回滚视图再删
+- P0：按变更前 GRANT 记录恢复（会重新暴露验证码，强烈不建议）
+
+### 验证记录
+- 附 `evidence/verification_2026-12-16.md` 或等价输出
+```
