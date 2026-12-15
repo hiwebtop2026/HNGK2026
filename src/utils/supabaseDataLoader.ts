@@ -3,6 +3,7 @@ import { cacheService } from '../services/cacheService';
 import { extractSubjectCodes } from './dataUtils';
 import type { SchoolScore } from './dataUtils';
 import { getUniversityLevel, getUniversityNature } from '../data/universityLevels';
+import { normalizeSchoolName as extractSchoolNameKey } from '../lib/schoolName';
 import { ADMISSION_YEARS } from '../config/examYearConfig';
 
 // 批次口径唯一归一映射：
@@ -28,11 +29,6 @@ function formatCountSummary(counts: Map<string, number>): string {
     .sort((a, b) => b[1] - a[1])
     .map(([batchType, count]) => `${batchType}=${count}`)
     .join('，') || '无记录';
-}
-
-function extractSchoolNameKey(schoolName: string): string {
-  const cleaned = schoolName.replace(/\(\d+\)/g, '').replace(/（\d+）/g, '').trim();
-  return cleaned;
 }
 
 // 院校层次判断统一使用公共数据文件 src/data/universityLevels.ts
