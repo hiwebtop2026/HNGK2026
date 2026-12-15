@@ -61,7 +61,7 @@ const NICKNAME_LOGIN_ERROR_TEXT: Record<string, string> = {
   INVALID_BODY: '请求参数有误',
   PAYLOAD_TOO_LARGE: '请求参数有误',
   UNSUPPORTED_MEDIA_TYPE: '请求参数有误',
-  UPSTREAM_ERROR: '服务器繁忙，请稍后再试',
+  UPSTREAM_ERROR: '登录服务暂不可用，请稍后再试',
   INTERNAL: '服务器繁忙，请稍后再试',
   NICKNAME_LOGIN_DISABLED: '昵称登录暂不可用，请使用邮箱登录',
 };

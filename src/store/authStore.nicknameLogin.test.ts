@@ -128,8 +128,16 @@ describe('昵称登录（Edge Function 链路）', () => {
     expect(useAuthStore.getState().error).toBe('请求过于频繁，请稍后再试（120 秒后重试）');
   });
 
-  it('NICKNAME_LOGIN_DISABLED：同一次点击内自动降级到旧 RPC 路径', async () => {
-    mocks.invoke.mockResolvedValue(
+  it('UPSTREAM_ERROR：与契约统一为「登录服务暂不可用，请稍后再试」', async () => {
+    mocks.invoke.mockResolvedValue(invokeError({ success: false, code: 'UPSTREAM_ERROR' }));
+
+    const ok = await useAuthStore.getState().login('小明', 'Passw0rd');
+
+    expect(ok).toBe(false);
+    expect(useAuthStore.getState().error).toBe('登录服务暂不可用，请稍后再试');
+  });
+
+  it('NICKNAME_LOGIN_DISABLED：同一次点击内自动降级到旧 RPC 路径', async () => {    mocks.invoke.mockResolvedValue(
       invokeError({ success: false, code: 'NICKNAME_LOGIN_DISABLED', error: '昵称登录暂不可用，请使用邮箱登录' }),
     );
     mocks.rpc.mockResolvedValue({ data: 'legacy@example.com', error: null });
