@@ -1,0 +1,5898 @@
+{
+  "generatedAt": "2026-12-15T16:18:57.565Z",
+  "targets": {
+    "home-prod": {
+      "375x667": {
+        "url": "http://localhost:4173/HNGK2026/#/",
+        "consoleErrors": [
+          "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+        ],
+        "base": {
+          "viewport": {
+            "w": 375,
+            "h": 667
+          },
+          "pageHeight": 6366,
+          "docOverflow": {
+            "scrollWidth": 375,
+            "bodyScrollWidth": 375,
+            "innerWidth": 375,
+            "overflow": 0
+          },
+          "offscreen": [],
+          "offscreenCount": 0,
+          "smallTargets": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn group",
+              "text": "",
+              "rect": {
+                "x": 320.5,
+                "y": 60,
+                "w": 30.5,
+                "h": 28
+              },
+              "w": 30.5,
+              "h": 28
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "⚛️ 物理",
+              "rect": {
+                "x": 41,
+                "y": 727,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🧪 化学",
+              "rect": {
+                "x": 126.5,
+                "y": 727,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🧬 生物",
+              "rect": {
+                "x": 211.9,
+                "y": 727,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "📚 政治",
+              "rect": {
+                "x": 41,
+                "y": 769,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🏛️ 历史",
+              "rect": {
+                "x": 126.5,
+                "y": 769,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🌍 地理",
+              "rect": {
+                "x": 211.9,
+                "y": 769,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "input",
+              "cls": "w-full h-2 rounded-full appearance-none cursor-pointer bg-gradient-to-r from-primary-500 to-primary-400 [&::-webkit-slider-thumb]:appearance",
+              "text": "15",
+              "rect": {
+                "x": 57,
+                "y": 1410,
+                "w": 261,
+                "h": 8
+              },
+              "w": 261,
+              "h": 8
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 工科",
+              "rect": {
+                "x": 49,
+                "y": 3524,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 理科",
+              "rect": {
+                "x": 129,
+                "y": 3524,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 经管",
+              "rect": {
+                "x": 209.1,
+                "y": 3524,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 文法",
+              "rect": {
+                "x": 49,
+                "y": 3556,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 文科",
+              "rect": {
+                "x": 129,
+                "y": 3556,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 医学",
+              "rect": {
+                "x": 209.1,
+                "y": 3556,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 农林",
+              "rect": {
+                "x": 49,
+                "y": 3588,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 工科",
+              "rect": {
+                "x": 49,
+                "y": 3624,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 理科",
+              "rect": {
+                "x": 129,
+                "y": 3624,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 经管",
+              "rect": {
+                "x": 209.1,
+                "y": 3624,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 文法",
+              "rect": {
+                "x": 49,
+                "y": 3656,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 文科",
+              "rect": {
+                "x": 129,
+                "y": 3656,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 医学",
+              "rect": {
+                "x": 209.1,
+                "y": 3656,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 农林",
+              "rect": {
+                "x": 49,
+                "y": 3688,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "text-primary-500 hover:text-primary-600 font-medium transition-colors",
+              "text": "全选",
+              "rect": {
+                "x": 258.8,
+                "y": 4754,
+                "w": 24,
+                "h": 16
+              },
+              "w": 24,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "text-gray-400 hover:text-gray-500 font-medium transition-colors",
+              "text": "清空",
+              "rect": {
+                "x": 302,
+                "y": 4754,
+                "w": 24,
+                "h": 16
+              },
+              "w": 24,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "上海",
+              "rect": {
+                "x": 53,
+                "y": 5162,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "云南",
+              "rect": {
+                "x": 53,
+                "y": 5202,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "其他",
+              "rect": {
+                "x": 53,
+                "y": 5242,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "内蒙古",
+              "rect": {
+                "x": 53,
+                "y": 5282,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "北京",
+              "rect": {
+                "x": 53,
+                "y": 5322,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "吉林",
+              "rect": {
+                "x": 53,
+                "y": 5362,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "四川",
+              "rect": {
+                "x": 53,
+                "y": 5402,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "天津",
+              "rect": {
+                "x": 53,
+                "y": 5442,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "宁夏",
+              "rect": {
+                "x": 53,
+                "y": 5482,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "安徽",
+              "rect": {
+                "x": 53,
+                "y": 5522,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "山东",
+              "rect": {
+                "x": 53,
+                "y": 5562,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "山西",
+              "rect": {
+                "x": 53,
+                "y": 5602,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "广东",
+              "rect": {
+                "x": 53,
+                "y": 5642,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "广西",
+              "rect": {
+                "x": 53,
+                "y": 5682,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "新疆",
+              "rect": {
+                "x": 53,
+                "y": 5722,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "江苏",
+              "rect": {
+                "x": 53,
+                "y": 5762,
+                "w": 269,
+                "h": 36
+              },
+              "w": 269,
+              "h": 36
+            }
+          ],
+          "smallTargetCount": 55,
+          "occluded": [],
+          "fixedEls": [
+            {
+              "tag": "div",
+              "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+              "text": "",
+              "rect": {
+                "x": 225,
+                "y": 619,
+                "w": 130,
+                "h": 28
+              },
+              "position": "fixed",
+              "z": "9999"
+            }
+          ],
+          "tables": [],
+          "truncated": [],
+          "truncatedCount": 0,
+          "wrappedLabels": [
+            {
+              "tag": "span",
+              "cls": "font-bold text-lg text-gray-800",
+              "text": "智能高考志愿助理",
+              "rect": {
+                "x": 56,
+                "y": 32,
+                "w": 67.1,
+                "h": 84
+              },
+              "lines": 3,
+              "textLen": 8,
+              "fontSize": 18,
+              "width": 67.1,
+              "height": 84
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm font-medium",
+              "text": "登录/注册",
+              "rect": {
+                "x": 155.5,
+                "y": 44,
+                "w": 31.4,
+                "h": 60
+              },
+              "lines": 3,
+              "textLen": 5,
+              "fontSize": 14,
+              "width": 31.4,
+              "height": 60
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm font-medium",
+              "text": "专业分数线",
+              "rect": {
+                "x": 251.4,
+                "y": 44,
+                "w": 37.1,
+                "h": 60
+              },
+              "lines": 3,
+              "textLen": 5,
+              "fontSize": 14,
+              "width": 37.1,
+              "height": 60
+            },
+            {
+              "tag": "span",
+              "cls": "",
+              "text": "立即注册",
+              "rect": {
+                "x": 254,
+                "y": 461,
+                "w": 32,
+                "h": 48
+              },
+              "lines": 2,
+              "textLen": 4,
+              "fontSize": 16,
+              "width": 32,
+              "height": 48
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "均衡分配，适合大多数考生",
+              "rect": {
+                "x": 211.5,
+                "y": 2013.1,
+                "w": 98.4,
+                "h": 32.6
+              },
+              "lines": 2,
+              "textLen": 12,
+              "fontSize": 12,
+              "width": 98.4,
+              "height": 32.6
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "更注重保底，降低落榜风险",
+              "rect": {
+                "x": 66,
+                "y": 2216,
+                "w": 96.5,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 12,
+              "fontSize": 12,
+              "width": 96.5,
+              "height": 32
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "结合专业偏好，定制专属方案",
+              "rect": {
+                "x": 212.5,
+                "y": 2216,
+                "w": 96.5,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 13,
+              "fontSize": 12,
+              "width": 96.5,
+              "height": 32
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm text-gray-500",
+              "text": "当前策略配置：",
+              "rect": {
+                "x": 61,
+                "y": 2334,
+                "w": 79.7,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 7,
+              "fontSize": 14,
+              "width": 79.7,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs px-2 py-1 rounded-full bg-red-50 text-red-600",
+              "text": "冲 + 10 分",
+              "rect": {
+                "x": 140.7,
+                "y": 2334,
+                "w": 49.5,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 8,
+              "fontSize": 12,
+              "width": 49.5,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs px-2 py-1 rounded-full bg-amber-50 text-amber-600",
+              "text": "稳 ± 3 分",
+              "rect": {
+                "x": 206.2,
+                "y": 2334,
+                "w": 44.5,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 7,
+              "fontSize": 12,
+              "width": 44.5,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs px-2 py-1 rounded-full bg-green-50 text-green-600",
+              "text": "保 - 15 分",
+              "rect": {
+                "x": 266.6,
+                "y": 2334,
+                "w": 47.4,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 8,
+              "fontSize": 12,
+              "width": 47.4,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "font-medium text-sm text-gray-800",
+              "text": "数据科学与大数据技术",
+              "rect": {
+                "x": 85.1,
+                "y": 3935,
+                "w": 123.9,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 10,
+              "fontSize": 14,
+              "width": 123.9,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500",
+              "text": "工科",
+              "rect": {
+                "x": 221,
+                "y": 3937,
+                "w": 37.3,
+                "h": 36
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 37.3,
+              "height": 36
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs text-orange-500",
+              "text": "热门",
+              "rect": {
+                "x": 258.2,
+                "y": 3939,
+                "w": 21.4,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 21.4,
+              "height": 32
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs font-medium text-gray-400",
+              "text": "未选",
+              "rect": {
+                "x": 287.6,
+                "y": 3939,
+                "w": 21.4,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 21.4,
+              "height": 32
+            },
+            {
+              "tag": "span",
+              "cls": "font-medium text-sm text-gray-800",
+              "text": "电气工程及其自动化",
+              "rect": {
+                "x": 85.6,
+                "y": 4155,
+                "w": 119.1,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 9,
+              "fontSize": 14,
+              "width": 119.1,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500",
+              "text": "工科",
+              "rect": {
+                "x": 216.7,
+                "y": 4157,
+                "w": 38.7,
+                "h": 36
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 38.7,
+              "height": 36
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs text-orange-500",
+              "text": "热门",
+              "rect": {
+                "x": 255.4,
+                "y": 4159,
+                "w": 22.8,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 22.8,
+              "height": 32
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs font-medium text-gray-400",
+              "text": "未选",
+              "rect": {
+                "x": 286.2,
+                "y": 4159,
+                "w": 22.8,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 22.8,
+              "height": 32
+            }
+          ],
+          "wrappedLabelCount": 19,
+          "narrowCells": [],
+          "parentOverflow": [],
+          "parentOverflowCount": 0,
+          "probes": {
+            "headerHeight": 404,
+            "canvases": [],
+            "inputs": [
+              {
+                "type": "file",
+                "placeholder": "",
+                "w": 273,
+                "h": 128,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "number",
+                "placeholder": "输入高考分数",
+                "w": 277,
+                "h": 62,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "range",
+                "placeholder": "",
+                "w": 261,
+                "h": 8,
+                "placeholderLikelyClipped": false
+              }
+            ]
+          },
+          "perf": {
+            "cls": 0,
+            "lcp": 188,
+            "longTasks": 1,
+            "shifts": []
+          }
+        },
+        "scrollers": [],
+        "flows": []
+      },
+      "390x844": {
+        "url": "http://localhost:4173/HNGK2026/#/",
+        "consoleErrors": [
+          "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+        ],
+        "base": {
+          "viewport": {
+            "w": 390,
+            "h": 844
+          },
+          "pageHeight": 6358,
+          "docOverflow": {
+            "scrollWidth": 390,
+            "bodyScrollWidth": 390,
+            "innerWidth": 390,
+            "overflow": 0
+          },
+          "offscreen": [],
+          "offscreenCount": 0,
+          "smallTargets": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn group",
+              "text": "",
+              "rect": {
+                "x": 335.5,
+                "y": 56,
+                "w": 30.5,
+                "h": 28
+              },
+              "w": 30.5,
+              "h": 28
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "⚛️ 物理",
+              "rect": {
+                "x": 41,
+                "y": 719,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🧪 化学",
+              "rect": {
+                "x": 126.5,
+                "y": 719,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🧬 生物",
+              "rect": {
+                "x": 211.9,
+                "y": 719,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "📚 政治",
+              "rect": {
+                "x": 41,
+                "y": 761,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🏛️ 历史",
+              "rect": {
+                "x": 126.5,
+                "y": 761,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🌍 地理",
+              "rect": {
+                "x": 211.9,
+                "y": 761,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "input",
+              "cls": "w-full h-2 rounded-full appearance-none cursor-pointer bg-gradient-to-r from-primary-500 to-primary-400 [&::-webkit-slider-thumb]:appearance",
+              "text": "15",
+              "rect": {
+                "x": 57,
+                "y": 1402,
+                "w": 276,
+                "h": 8
+              },
+              "w": 276,
+              "h": 8
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 工科",
+              "rect": {
+                "x": 49,
+                "y": 3516,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 理科",
+              "rect": {
+                "x": 129,
+                "y": 3516,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 经管",
+              "rect": {
+                "x": 209.1,
+                "y": 3516,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 文法",
+              "rect": {
+                "x": 49,
+                "y": 3548,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 文科",
+              "rect": {
+                "x": 129,
+                "y": 3548,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 医学",
+              "rect": {
+                "x": 209.1,
+                "y": 3548,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 农林",
+              "rect": {
+                "x": 49,
+                "y": 3580,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 工科",
+              "rect": {
+                "x": 49,
+                "y": 3616,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 理科",
+              "rect": {
+                "x": 129,
+                "y": 3616,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 经管",
+              "rect": {
+                "x": 209.1,
+                "y": 3616,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 文法",
+              "rect": {
+                "x": 49,
+                "y": 3648,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 文科",
+              "rect": {
+                "x": 129,
+                "y": 3648,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 医学",
+              "rect": {
+                "x": 209.1,
+                "y": 3648,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 农林",
+              "rect": {
+                "x": 49,
+                "y": 3680,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "text-primary-500 hover:text-primary-600 font-medium transition-colors",
+              "text": "全选",
+              "rect": {
+                "x": 273.8,
+                "y": 4746,
+                "w": 24,
+                "h": 16
+              },
+              "w": 24,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "text-gray-400 hover:text-gray-500 font-medium transition-colors",
+              "text": "清空",
+              "rect": {
+                "x": 317,
+                "y": 4746,
+                "w": 24,
+                "h": 16
+              },
+              "w": 24,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "上海",
+              "rect": {
+                "x": 53,
+                "y": 5154,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "云南",
+              "rect": {
+                "x": 53,
+                "y": 5194,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "其他",
+              "rect": {
+                "x": 53,
+                "y": 5234,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "内蒙古",
+              "rect": {
+                "x": 53,
+                "y": 5274,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "北京",
+              "rect": {
+                "x": 53,
+                "y": 5314,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "吉林",
+              "rect": {
+                "x": 53,
+                "y": 5354,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "四川",
+              "rect": {
+                "x": 53,
+                "y": 5394,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "天津",
+              "rect": {
+                "x": 53,
+                "y": 5434,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "宁夏",
+              "rect": {
+                "x": 53,
+                "y": 5474,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "安徽",
+              "rect": {
+                "x": 53,
+                "y": 5514,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "山东",
+              "rect": {
+                "x": 53,
+                "y": 5554,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "山西",
+              "rect": {
+                "x": 53,
+                "y": 5594,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "广东",
+              "rect": {
+                "x": 53,
+                "y": 5634,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "广西",
+              "rect": {
+                "x": 53,
+                "y": 5674,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "新疆",
+              "rect": {
+                "x": 53,
+                "y": 5714,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "江苏",
+              "rect": {
+                "x": 53,
+                "y": 5754,
+                "w": 284,
+                "h": 36
+              },
+              "w": 284,
+              "h": 36
+            }
+          ],
+          "smallTargetCount": 55,
+          "occluded": [],
+          "fixedEls": [
+            {
+              "tag": "div",
+              "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+              "text": "",
+              "rect": {
+                "x": 240,
+                "y": 796,
+                "w": 130,
+                "h": 28
+              },
+              "position": "fixed",
+              "z": "9999"
+            }
+          ],
+          "tables": [],
+          "truncated": [],
+          "truncatedCount": 0,
+          "wrappedLabels": [
+            {
+              "tag": "span",
+              "cls": "font-bold text-lg text-gray-800",
+              "text": "智能高考志愿助理",
+              "rect": {
+                "x": 58.2,
+                "y": 42,
+                "w": 79.9,
+                "h": 56
+              },
+              "lines": 2,
+              "textLen": 8,
+              "fontSize": 18,
+              "width": 79.9,
+              "height": 56
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm font-medium",
+              "text": "登录/注册",
+              "rect": {
+                "x": 170.5,
+                "y": 40,
+                "w": 31.4,
+                "h": 60
+              },
+              "lines": 3,
+              "textLen": 5,
+              "fontSize": 14,
+              "width": 31.4,
+              "height": 60
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm font-medium",
+              "text": "专业分数线",
+              "rect": {
+                "x": 266.4,
+                "y": 40,
+                "w": 37.1,
+                "h": 60
+              },
+              "lines": 3,
+              "textLen": 5,
+              "fontSize": 14,
+              "width": 37.1,
+              "height": 60
+            },
+            {
+              "tag": "span",
+              "cls": "",
+              "text": "立即注册",
+              "rect": {
+                "x": 269,
+                "y": 453,
+                "w": 32,
+                "h": 48
+              },
+              "lines": 2,
+              "textLen": 4,
+              "fontSize": 16,
+              "width": 32,
+              "height": 48
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "均衡分配，适合大多数考生",
+              "rect": {
+                "x": 219,
+                "y": 2005.1,
+                "w": 106.1,
+                "h": 32.6
+              },
+              "lines": 2,
+              "textLen": 12,
+              "fontSize": 12,
+              "width": 106.1,
+              "height": 32.6
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "更注重保底，降低落榜风险",
+              "rect": {
+                "x": 66,
+                "y": 2208,
+                "w": 104,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 12,
+              "fontSize": 12,
+              "width": 104,
+              "height": 32
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "结合专业偏好，定制专属方案",
+              "rect": {
+                "x": 220,
+                "y": 2208,
+                "w": 104,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 13,
+              "fontSize": 12,
+              "width": 104,
+              "height": 32
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm text-gray-500",
+              "text": "当前策略配置：",
+              "rect": {
+                "x": 61,
+                "y": 2326,
+                "w": 84.4,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 7,
+              "fontSize": 14,
+              "width": 84.4,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "font-medium text-sm text-gray-800",
+              "text": "数据科学与大数据技术",
+              "rect": {
+                "x": 85.6,
+                "y": 3927,
+                "w": 133.5,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 10,
+              "fontSize": 14,
+              "width": 133.5,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500",
+              "text": "工科",
+              "rect": {
+                "x": 231.2,
+                "y": 3929,
+                "w": 38.9,
+                "h": 36
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 38.9,
+              "height": 36
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs text-orange-500",
+              "text": "热门",
+              "rect": {
+                "x": 270.1,
+                "y": 3931,
+                "w": 23,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 23,
+              "height": 32
+            },
+            {
+              "tag": "span",
+              "cls": "text-xs font-medium text-gray-400",
+              "text": "未选",
+              "rect": {
+                "x": 301,
+                "y": 3931,
+                "w": 23,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 2,
+              "fontSize": 12,
+              "width": 23,
+              "height": 32
+            }
+          ],
+          "wrappedLabelCount": 12,
+          "narrowCells": [],
+          "parentOverflow": [],
+          "parentOverflowCount": 0,
+          "probes": {
+            "headerHeight": 396,
+            "canvases": [],
+            "inputs": [
+              {
+                "type": "file",
+                "placeholder": "",
+                "w": 288,
+                "h": 128,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "number",
+                "placeholder": "输入高考分数",
+                "w": 292,
+                "h": 62,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "range",
+                "placeholder": "",
+                "w": 276,
+                "h": 8,
+                "placeholderLikelyClipped": false
+              }
+            ]
+          },
+          "perf": {
+            "cls": 0,
+            "lcp": 160,
+            "longTasks": 1,
+            "shifts": []
+          }
+        },
+        "scrollers": [],
+        "flows": []
+      },
+      "414x896": {
+        "url": "http://localhost:4173/HNGK2026/#/",
+        "consoleErrors": [
+          "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+        ],
+        "base": {
+          "viewport": {
+            "w": 414,
+            "h": 896
+          },
+          "pageHeight": 6254,
+          "docOverflow": {
+            "scrollWidth": 414,
+            "bodyScrollWidth": 414,
+            "innerWidth": 414,
+            "overflow": 0
+          },
+          "offscreen": [],
+          "offscreenCount": 0,
+          "smallTargets": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn group",
+              "text": "",
+              "rect": {
+                "x": 359.4,
+                "y": 56,
+                "w": 30.6,
+                "h": 28
+              },
+              "w": 30.6,
+              "h": 28
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "⚛️ 物理",
+              "rect": {
+                "x": 41,
+                "y": 699,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🧪 化学",
+              "rect": {
+                "x": 126.5,
+                "y": 699,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🧬 生物",
+              "rect": {
+                "x": 211.9,
+                "y": 699,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "📚 政治",
+              "rect": {
+                "x": 41,
+                "y": 741,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🏛️ 历史",
+              "rect": {
+                "x": 126.5,
+                "y": 741,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🌍 地理",
+              "rect": {
+                "x": 211.9,
+                "y": 741,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "input",
+              "cls": "w-full h-2 rounded-full appearance-none cursor-pointer bg-gradient-to-r from-primary-500 to-primary-400 [&::-webkit-slider-thumb]:appearance",
+              "text": "15",
+              "rect": {
+                "x": 57,
+                "y": 1382,
+                "w": 300,
+                "h": 8
+              },
+              "w": 300,
+              "h": 8
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 工科",
+              "rect": {
+                "x": 49,
+                "y": 3476,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 理科",
+              "rect": {
+                "x": 129,
+                "y": 3476,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 经管",
+              "rect": {
+                "x": 209.1,
+                "y": 3476,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 文法",
+              "rect": {
+                "x": 289.1,
+                "y": 3476,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 文科",
+              "rect": {
+                "x": 49,
+                "y": 3508,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 医学",
+              "rect": {
+                "x": 129,
+                "y": 3508,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 农林",
+              "rect": {
+                "x": 209.1,
+                "y": 3508,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 工科",
+              "rect": {
+                "x": 49,
+                "y": 3544,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 理科",
+              "rect": {
+                "x": 129,
+                "y": 3544,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 经管",
+              "rect": {
+                "x": 209.1,
+                "y": 3544,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 文法",
+              "rect": {
+                "x": 289.1,
+                "y": 3544,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 文科",
+              "rect": {
+                "x": 49,
+                "y": 3576,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 医学",
+              "rect": {
+                "x": 129,
+                "y": 3576,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 农林",
+              "rect": {
+                "x": 209.1,
+                "y": 3576,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "text-primary-500 hover:text-primary-600 font-medium transition-colors",
+              "text": "全选",
+              "rect": {
+                "x": 297.8,
+                "y": 4642,
+                "w": 24,
+                "h": 16
+              },
+              "w": 24,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "text-gray-400 hover:text-gray-500 font-medium transition-colors",
+              "text": "清空",
+              "rect": {
+                "x": 341,
+                "y": 4642,
+                "w": 24,
+                "h": 16
+              },
+              "w": 24,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "上海",
+              "rect": {
+                "x": 53,
+                "y": 5050,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "云南",
+              "rect": {
+                "x": 53,
+                "y": 5090,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "其他",
+              "rect": {
+                "x": 53,
+                "y": 5130,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "内蒙古",
+              "rect": {
+                "x": 53,
+                "y": 5170,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "北京",
+              "rect": {
+                "x": 53,
+                "y": 5210,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "吉林",
+              "rect": {
+                "x": 53,
+                "y": 5250,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "四川",
+              "rect": {
+                "x": 53,
+                "y": 5290,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "天津",
+              "rect": {
+                "x": 53,
+                "y": 5330,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "宁夏",
+              "rect": {
+                "x": 53,
+                "y": 5370,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "安徽",
+              "rect": {
+                "x": 53,
+                "y": 5410,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "山东",
+              "rect": {
+                "x": 53,
+                "y": 5450,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "山西",
+              "rect": {
+                "x": 53,
+                "y": 5490,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "广东",
+              "rect": {
+                "x": 53,
+                "y": 5530,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "广西",
+              "rect": {
+                "x": 53,
+                "y": 5570,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "新疆",
+              "rect": {
+                "x": 53,
+                "y": 5610,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "江苏",
+              "rect": {
+                "x": 53,
+                "y": 5650,
+                "w": 308,
+                "h": 36
+              },
+              "w": 308,
+              "h": 36
+            }
+          ],
+          "smallTargetCount": 55,
+          "occluded": [],
+          "fixedEls": [
+            {
+              "tag": "div",
+              "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+              "text": "",
+              "rect": {
+                "x": 264,
+                "y": 848,
+                "w": 130,
+                "h": 28
+              },
+              "position": "fixed",
+              "z": "9999"
+            }
+          ],
+          "tables": [],
+          "truncated": [],
+          "truncatedCount": 0,
+          "wrappedLabels": [
+            {
+              "tag": "span",
+              "cls": "font-bold text-lg text-gray-800",
+              "text": "智能高考志愿助理",
+              "rect": {
+                "x": 63.3,
+                "y": 42,
+                "w": 98.2,
+                "h": 56
+              },
+              "lines": 2,
+              "textLen": 8,
+              "fontSize": 18,
+              "width": 98.2,
+              "height": 56
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm font-medium",
+              "text": "登录/注册",
+              "rect": {
+                "x": 193.9,
+                "y": 40,
+                "w": 31.6,
+                "h": 60
+              },
+              "lines": 3,
+              "textLen": 5,
+              "fontSize": 14,
+              "width": 31.6,
+              "height": 60
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm font-medium",
+              "text": "专业分数线",
+              "rect": {
+                "x": 290,
+                "y": 40,
+                "w": 37.3,
+                "h": 60
+              },
+              "lines": 3,
+              "textLen": 5,
+              "fontSize": 14,
+              "width": 37.3,
+              "height": 60
+            },
+            {
+              "tag": "span",
+              "cls": "",
+              "text": "立即注册",
+              "rect": {
+                "x": 293,
+                "y": 443,
+                "w": 32,
+                "h": 48
+              },
+              "lines": 2,
+              "textLen": 4,
+              "fontSize": 16,
+              "width": 32,
+              "height": 48
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "均衡分配，适合大多数考生",
+              "rect": {
+                "x": 230.8,
+                "y": 1965.1,
+                "w": 118.3,
+                "h": 32.6
+              },
+              "lines": 2,
+              "textLen": 12,
+              "fontSize": 12,
+              "width": 118.3,
+              "height": 32.6
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "更注重保底，降低落榜风险",
+              "rect": {
+                "x": 66,
+                "y": 2168,
+                "w": 116,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 12,
+              "fontSize": 12,
+              "width": 116,
+              "height": 32
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "结合专业偏好，定制专属方案",
+              "rect": {
+                "x": 232,
+                "y": 2168,
+                "w": 116,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 13,
+              "fontSize": 12,
+              "width": 116,
+              "height": 32
+            },
+            {
+              "tag": "span",
+              "cls": "text-sm text-gray-500",
+              "text": "当前策略配置：",
+              "rect": {
+                "x": 61,
+                "y": 2286,
+                "w": 92,
+                "h": 40
+              },
+              "lines": 2,
+              "textLen": 7,
+              "fontSize": 14,
+              "width": 92,
+              "height": 40
+            },
+            {
+              "tag": "span",
+              "cls": "text-red-500 font-medium",
+              "text": "不想学",
+              "rect": {
+                "x": 81,
+                "y": 3423,
+                "w": 265.4,
+                "h": 30
+              },
+              "lines": 2,
+              "textLen": 3,
+              "fontSize": 12,
+              "width": 265.4,
+              "height": 30
+            }
+          ],
+          "wrappedLabelCount": 9,
+          "narrowCells": [],
+          "parentOverflow": [],
+          "parentOverflowCount": 0,
+          "probes": {
+            "headerHeight": 396,
+            "canvases": [],
+            "inputs": [
+              {
+                "type": "file",
+                "placeholder": "",
+                "w": 312,
+                "h": 128,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "number",
+                "placeholder": "输入高考分数",
+                "w": 316,
+                "h": 62,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "range",
+                "placeholder": "",
+                "w": 300,
+                "h": 8,
+                "placeholderLikelyClipped": false
+              }
+            ]
+          },
+          "perf": {
+            "cls": 0,
+            "lcp": 180,
+            "longTasks": 1,
+            "shifts": []
+          }
+        },
+        "scrollers": [],
+        "flows": []
+      },
+      "844x390-landscape": {
+        "url": "http://localhost:4173/HNGK2026/#/",
+        "consoleErrors": [
+          "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+        ],
+        "base": {
+          "viewport": {
+            "w": 844,
+            "h": 390
+          },
+          "pageHeight": 4994,
+          "docOverflow": {
+            "scrollWidth": 844,
+            "bodyScrollWidth": 844,
+            "innerWidth": 844,
+            "overflow": 0
+          },
+          "offscreen": [],
+          "offscreenCount": 0,
+          "smallTargets": [
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-2 px-4 py-2 rounded-xl transition-all bg-primary-50 hover:bg-primary-100 text-primary-600",
+              "text": "登录/注册",
+              "rect": {
+                "x": 494.1,
+                "y": 34,
+                "w": 115.9,
+                "h": 36
+              },
+              "w": 115.9,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-2 px-4 py-2 rounded-xl transition-all bg-blue-50 hover:bg-blue-100 text-blue-600",
+              "text": "专业分数线",
+              "rect": {
+                "x": 626,
+                "y": 34,
+                "w": 126,
+                "h": 36
+              },
+              "w": 126,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn group",
+              "text": "",
+              "rect": {
+                "x": 768,
+                "y": 38,
+                "w": 52,
+                "h": 28
+              },
+              "w": 52,
+              "h": 28
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "⚛️ 物理",
+              "rect": {
+                "x": 45,
+                "y": 557,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🧪 化学",
+              "rect": {
+                "x": 130.5,
+                "y": 557,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🧬 生物",
+              "rect": {
+                "x": 215.9,
+                "y": 557,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "📚 政治",
+              "rect": {
+                "x": 301.4,
+                "y": 557,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🏛️ 历史",
+              "rect": {
+                "x": 386.9,
+                "y": 557,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "button",
+              "cls": "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all relative bg-white text-gray-500 border border-gray-200 h",
+              "text": "🌍 地理",
+              "rect": {
+                "x": 472.3,
+                "y": 557,
+                "w": 77.5,
+                "h": 34
+              },
+              "w": 77.5,
+              "h": 34
+            },
+            {
+              "tag": "input",
+              "cls": "w-full h-2 rounded-full appearance-none cursor-pointer bg-gradient-to-r from-primary-500 to-primary-400 [&::-webkit-slider-thumb]:appearance",
+              "text": "15",
+              "rect": {
+                "x": 57,
+                "y": 1186,
+                "w": 730,
+                "h": 8
+              },
+              "w": 730,
+              "h": 8
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 工科",
+              "rect": {
+                "x": 49,
+                "y": 2769,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 理科",
+              "rect": {
+                "x": 129,
+                "y": 2769,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 经管",
+              "rect": {
+                "x": 209.1,
+                "y": 2769,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 文法",
+              "rect": {
+                "x": 289.1,
+                "y": 2769,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 文科",
+              "rect": {
+                "x": 369.1,
+                "y": 2769,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 医学",
+              "rect": {
+                "x": 449.2,
+                "y": 2769,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-gray-100 text-gray-600 hover:bg-gray-200",
+              "text": "想学 农林",
+              "rect": {
+                "x": 529.2,
+                "y": 2769,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 工科",
+              "rect": {
+                "x": 49,
+                "y": 2805,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 理科",
+              "rect": {
+                "x": 129,
+                "y": 2805,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 经管",
+              "rect": {
+                "x": 209.1,
+                "y": 2805,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 文法",
+              "rect": {
+                "x": 289.1,
+                "y": 2805,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 文科",
+              "rect": {
+                "x": 369.1,
+                "y": 2805,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 医学",
+              "rect": {
+                "x": 449.2,
+                "y": 2805,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "px-3 py-1 rounded-full text-xs font-medium transition-all bg-red-50 text-red-600 hover:bg-red-100",
+              "text": "不选 农林",
+              "rect": {
+                "x": 529.2,
+                "y": 2805,
+                "w": 72,
+                "h": 24
+              },
+              "w": 72,
+              "h": 24
+            },
+            {
+              "tag": "button",
+              "cls": "text-primary-500 hover:text-primary-600 font-medium transition-colors",
+              "text": "全选",
+              "rect": {
+                "x": 727.8,
+                "y": 3871,
+                "w": 24,
+                "h": 16
+              },
+              "w": 24,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "text-gray-400 hover:text-gray-500 font-medium transition-colors",
+              "text": "清空",
+              "rect": {
+                "x": 771,
+                "y": 3871,
+                "w": 24,
+                "h": 16
+              },
+              "w": 24,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "上海",
+              "rect": {
+                "x": 53,
+                "y": 4279,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "云南",
+              "rect": {
+                "x": 53,
+                "y": 4319,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "其他",
+              "rect": {
+                "x": 53,
+                "y": 4359,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "内蒙古",
+              "rect": {
+                "x": 53,
+                "y": 4399,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "北京",
+              "rect": {
+                "x": 53,
+                "y": 4439,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "吉林",
+              "rect": {
+                "x": 53,
+                "y": 4479,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "四川",
+              "rect": {
+                "x": 53,
+                "y": 4519,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "天津",
+              "rect": {
+                "x": 53,
+                "y": 4559,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "宁夏",
+              "rect": {
+                "x": 53,
+                "y": 4599,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "安徽",
+              "rect": {
+                "x": 53,
+                "y": 4639,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "山东",
+              "rect": {
+                "x": 53,
+                "y": 4679,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "山西",
+              "rect": {
+                "x": 53,
+                "y": 4719,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "广东",
+              "rect": {
+                "x": 53,
+                "y": 4759,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            },
+            {
+              "tag": "button",
+              "cls": "w-full px-3 py-2 rounded-lg text-sm transition-all text-left  text-gray-500 hover:bg-gray-100 hover:text-gray-700",
+              "text": "广西",
+              "rect": {
+                "x": 53,
+                "y": 4799,
+                "w": 738,
+                "h": 36
+              },
+              "w": 738,
+              "h": 36
+            }
+          ],
+          "smallTargetCount": 57,
+          "occluded": [],
+          "fixedEls": [
+            {
+              "tag": "div",
+              "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+              "text": "",
+              "rect": {
+                "x": 694,
+                "y": 342,
+                "w": 130,
+                "h": 28
+              },
+              "position": "fixed",
+              "z": "9999"
+            }
+          ],
+          "tables": [],
+          "truncated": [],
+          "truncatedCount": 0,
+          "wrappedLabels": [
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "均衡分配，适合大多数考生",
+              "rect": {
+                "x": 255.1,
+                "y": 1769.1,
+                "w": 143.3,
+                "h": 32.6
+              },
+              "lines": 2,
+              "textLen": 12,
+              "fontSize": 12,
+              "width": 143.3,
+              "height": 32.6
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "更注重保底，降低落榜风险",
+              "rect": {
+                "x": 447,
+                "y": 1769,
+                "w": 140.5,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 12,
+              "fontSize": 12,
+              "width": 140.5,
+              "height": 32
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs mt-1 text-gray-500",
+              "text": "结合专业偏好，定制专属方案",
+              "rect": {
+                "x": 637.5,
+                "y": 1769,
+                "w": 140.5,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 13,
+              "fontSize": 12,
+              "width": 140.5,
+              "height": 32
+            },
+            {
+              "tag": "p",
+              "cls": "text-xs text-gray-400",
+              "text": "个院校专业组",
+              "rect": {
+                "x": 49,
+                "y": 4686.5,
+                "w": 68.7,
+                "h": 32
+              },
+              "lines": 2,
+              "textLen": 6,
+              "fontSize": 12,
+              "width": 68.7,
+              "height": 32
+            },
+            {
+              "tag": "span",
+              "cls": "text-gray-800 font-medium",
+              "text": "待输入",
+              "rect": {
+                "x": 166.6,
+                "y": 4632.5,
+                "w": 98,
+                "h": 36
+              },
+              "lines": 2,
+              "textLen": 3,
+              "fontSize": 14,
+              "width": 98,
+              "height": 36
+            },
+            {
+              "tag": "span",
+              "cls": "text-gray-800 font-medium",
+              "text": "未选择",
+              "rect": {
+                "x": 166.6,
+                "y": 4676.5,
+                "w": 98,
+                "h": 36
+              },
+              "lines": 2,
+              "textLen": 3,
+              "fontSize": 14,
+              "width": 98,
+              "height": 36
+            },
+            {
+              "tag": "span",
+              "cls": "",
+              "text": "数据分析中心",
+              "rect": {
+                "x": 650.3,
+                "y": 4644.5,
+                "w": 103.7,
+                "h": 56
+              },
+              "lines": 2,
+              "textLen": 6,
+              "fontSize": 18,
+              "width": 103.7,
+              "height": 56
+            }
+          ],
+          "wrappedLabelCount": 7,
+          "narrowCells": [],
+          "parentOverflow": [],
+          "parentOverflowCount": 0,
+          "probes": {
+            "headerHeight": 290,
+            "canvases": [],
+            "inputs": [
+              {
+                "type": "file",
+                "placeholder": "",
+                "w": 742,
+                "h": 112,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "number",
+                "placeholder": "输入高考分数",
+                "w": 746,
+                "h": 62,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "range",
+                "placeholder": "",
+                "w": 730,
+                "h": 8,
+                "placeholderLikelyClipped": false
+              }
+            ]
+          },
+          "perf": {
+            "cls": 0,
+            "lcp": 172,
+            "longTasks": 0,
+            "shifts": []
+          }
+        },
+        "scrollers": [],
+        "flows": []
+      }
+    },
+    "auth-prod": {
+      "375x667": {
+        "url": "http://localhost:4173/HNGK2026/#/auth",
+        "consoleErrors": [
+          "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+        ],
+        "base": {
+          "viewport": {
+            "w": 375,
+            "h": 667
+          },
+          "pageHeight": 1127,
+          "docOverflow": {
+            "scrollWidth": 375,
+            "bodyScrollWidth": 375,
+            "innerWidth": 375,
+            "overflow": 0
+          },
+          "offscreen": [],
+          "offscreenCount": 0,
+          "smallTargets": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn",
+              "text": "",
+              "rect": {
+                "x": 266,
+                "y": 63,
+                "w": 52,
+                "h": 28
+              },
+              "w": 52,
+              "h": 28
+            },
+            {
+              "tag": "button",
+              "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+              "text": "注册指引",
+              "rect": {
+                "x": 252,
+                "y": 189,
+                "w": 66,
+                "h": 16
+              },
+              "w": 66,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "",
+              "rect": {
+                "x": 282,
+                "y": 614,
+                "w": 20,
+                "h": 20
+              },
+              "w": 20,
+              "h": 20
+            },
+            {
+              "tag": "button",
+              "cls": "text-2xl leading-none text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "×",
+              "rect": {
+                "x": 320,
+                "y": 77.5,
+                "w": 14,
+                "h": 24
+              },
+              "w": 14,
+              "h": 24
+            }
+          ],
+          "smallTargetCount": 4,
+          "occluded": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn",
+              "text": "",
+              "rect": {
+                "x": 266,
+                "y": 63,
+                "w": 52,
+                "h": 28
+              },
+              "hit": "div.flex items-center justify-between mb-5"
+            },
+            {
+              "tag": "button",
+              "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all text-gray-500 hover:text-gray-600",
+              "text": "登录",
+              "rect": {
+                "x": 61,
+                "y": 133,
+                "w": 126.5,
+                "h": 40
+              },
+              "hit": "p.font-medium text-gray-800 mb-1"
+            },
+            {
+              "tag": "button",
+              "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all bg-white text-gray-800 shadow-sm",
+              "text": "注册",
+              "rect": {
+                "x": 187.5,
+                "y": 133,
+                "w": 126.5,
+                "h": 40
+              },
+              "hit": "p.font-medium text-gray-800 mb-1"
+            },
+            {
+              "tag": "button",
+              "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+              "text": "注册指引",
+              "rect": {
+                "x": 252,
+                "y": 189,
+                "w": 66,
+                "h": 16
+              },
+              "hit": "p.text-sm text-gray-500"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请输入昵称（2-20个字符）",
+              "rect": {
+                "x": 57,
+                "y": 391,
+                "w": 261,
+                "h": 58
+              },
+              "hit": "div.p-4 rounded-xl bg-gray-50"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请输入邮箱地址",
+              "rect": {
+                "x": 57,
+                "y": 493,
+                "w": 261,
+                "h": 58
+              },
+              "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-12 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-",
+              "text": "请输入密码",
+              "rect": {
+                "x": 57,
+                "y": 595,
+                "w": 261,
+                "h": 58
+              },
+              "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+            },
+            {
+              "tag": "button",
+              "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "",
+              "rect": {
+                "x": 282,
+                "y": 614,
+                "w": 20,
+                "h": 20
+              },
+              "hit": "div.trae-badge trae-badge--dark trae-badge--bottom-right"
+            }
+          ],
+          "fixedEls": [
+            {
+              "tag": "div",
+              "cls": "fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4",
+              "text": "注册指引 × 1 设置昵称 输入2-20个字符的昵称，可用于登录和显示 2 填写邮箱 使用有效邮箱注",
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "w": 375,
+                "h": 667
+              },
+              "position": "fixed",
+              "z": "50"
+            },
+            {
+              "tag": "div",
+              "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+              "text": "",
+              "rect": {
+                "x": 225,
+                "y": 619,
+                "w": 130,
+                "h": 28
+              },
+              "position": "fixed",
+              "z": "9999"
+            }
+          ],
+          "tables": [],
+          "truncated": [],
+          "truncatedCount": 0,
+          "wrappedLabels": [],
+          "wrappedLabelCount": 0,
+          "narrowCells": [],
+          "parentOverflow": [],
+          "parentOverflowCount": 0,
+          "probes": {
+            "headerHeight": null,
+            "canvases": [
+              {
+                "w": 122,
+                "h": 50
+              }
+            ],
+            "inputs": [
+              {
+                "type": "text",
+                "placeholder": "请输入昵称（2-20个字符）",
+                "w": 261,
+                "h": 58,
+                "placeholderLikelyClipped": true
+              },
+              {
+                "type": "email",
+                "placeholder": "请输入邮箱地址",
+                "w": 261,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "password",
+                "placeholder": "请输入密码",
+                "w": 261,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "password",
+                "placeholder": "请再次输入密码",
+                "w": 261,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "text",
+                "placeholder": "请输入验证码",
+                "w": 131,
+                "h": 58,
+                "placeholderLikelyClipped": true
+              }
+            ]
+          },
+          "perf": {
+            "cls": 0,
+            "lcp": 168,
+            "longTasks": 0,
+            "shifts": []
+          }
+        },
+        "scrollers": [],
+        "flows": [
+          {
+            "name": "guide-modal",
+            "measure": {
+              "viewport": {
+                "w": 375,
+                "h": 667
+              },
+              "pageHeight": 1127,
+              "docOverflow": {
+                "scrollWidth": 375,
+                "bodyScrollWidth": 375,
+                "innerWidth": 375,
+                "overflow": 0
+              },
+              "offscreen": [],
+              "offscreenCount": 0,
+              "smallTargets": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 266,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "w": 52,
+                  "h": 28
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 252,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "w": 66,
+                  "h": 16
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 282,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "w": 20,
+                  "h": 20
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-2xl leading-none text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "×",
+                  "rect": {
+                    "x": 320,
+                    "y": 77.5,
+                    "w": 14,
+                    "h": 24
+                  },
+                  "w": 14,
+                  "h": 24
+                }
+              ],
+              "smallTargetCount": 4,
+              "occluded": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 266,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "hit": "div.flex items-center justify-between mb-5"
+                },
+                {
+                  "tag": "button",
+                  "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all text-gray-500 hover:text-gray-600",
+                  "text": "登录",
+                  "rect": {
+                    "x": 61,
+                    "y": 133,
+                    "w": 126.5,
+                    "h": 40
+                  },
+                  "hit": "p.font-medium text-gray-800 mb-1"
+                },
+                {
+                  "tag": "button",
+                  "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all bg-white text-gray-800 shadow-sm",
+                  "text": "注册",
+                  "rect": {
+                    "x": 187.5,
+                    "y": 133,
+                    "w": 126.5,
+                    "h": 40
+                  },
+                  "hit": "p.font-medium text-gray-800 mb-1"
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 252,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "hit": "p.text-sm text-gray-500"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请输入昵称（2-20个字符）",
+                  "rect": {
+                    "x": 57,
+                    "y": 391,
+                    "w": 261,
+                    "h": 58
+                  },
+                  "hit": "div.p-4 rounded-xl bg-gray-50"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请输入邮箱地址",
+                  "rect": {
+                    "x": 57,
+                    "y": 493,
+                    "w": 261,
+                    "h": 58
+                  },
+                  "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-12 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-",
+                  "text": "请输入密码",
+                  "rect": {
+                    "x": 57,
+                    "y": 595,
+                    "w": 261,
+                    "h": 58
+                  },
+                  "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 282,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "hit": "div.trae-badge trae-badge--dark trae-badge--bottom-right"
+                }
+              ],
+              "fixedEls": [
+                {
+                  "tag": "div",
+                  "cls": "fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4",
+                  "text": "注册指引 × 1 设置昵称 输入2-20个字符的昵称，可用于登录和显示 2 填写邮箱 使用有效邮箱注",
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 375,
+                    "h": 667
+                  },
+                  "position": "fixed",
+                  "z": "50"
+                },
+                {
+                  "tag": "div",
+                  "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+                  "text": "",
+                  "rect": {
+                    "x": 225,
+                    "y": 619,
+                    "w": 130,
+                    "h": 28
+                  },
+                  "position": "fixed",
+                  "z": "9999"
+                }
+              ],
+              "tables": [],
+              "truncated": [],
+              "truncatedCount": 0,
+              "wrappedLabels": [],
+              "wrappedLabelCount": 0,
+              "narrowCells": [],
+              "parentOverflow": [],
+              "parentOverflowCount": 0,
+              "probes": {
+                "headerHeight": null,
+                "canvases": [
+                  {
+                    "w": 122,
+                    "h": 50
+                  }
+                ],
+                "inputs": [
+                  {
+                    "type": "text",
+                    "placeholder": "请输入昵称（2-20个字符）",
+                    "w": 261,
+                    "h": 58,
+                    "placeholderLikelyClipped": true
+                  },
+                  {
+                    "type": "email",
+                    "placeholder": "请输入邮箱地址",
+                    "w": 261,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请输入密码",
+                    "w": 261,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请再次输入密码",
+                    "w": 261,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "text",
+                    "placeholder": "请输入验证码",
+                    "w": 131,
+                    "h": 58,
+                    "placeholderLikelyClipped": true
+                  }
+                ]
+              },
+              "perf": {
+                "cls": 0,
+                "lcp": 168,
+                "longTasks": 0,
+                "shifts": []
+              }
+            },
+            "scrollers": [],
+            "modal": {
+              "present": true,
+              "panel": {
+                "top": 49,
+                "bottom": 619,
+                "left": 16,
+                "right": 359,
+                "w": 343,
+                "h": 570
+              },
+              "viewport": {
+                "w": 375,
+                "h": 667
+              },
+              "clippedVertically": false,
+              "innerScrollable": false,
+              "scrollableHeights": [],
+              "closeButtonReachable": true,
+              "panelScrollHeight": 568,
+              "panelClientHeight": 568
+            }
+          },
+          {
+            "name": "form",
+            "measure": {
+              "viewport": {
+                "w": 375,
+                "h": 667
+              },
+              "pageHeight": 1127,
+              "docOverflow": {
+                "scrollWidth": 375,
+                "bodyScrollWidth": 375,
+                "innerWidth": 375,
+                "overflow": 0
+              },
+              "offscreen": [],
+              "offscreenCount": 0,
+              "smallTargets": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 266,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "w": 52,
+                  "h": 28
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 252,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "w": 66,
+                  "h": 16
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 282,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "smallTargetCount": 3,
+              "occluded": [
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 282,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "hit": "div.trae-badge trae-badge--dark trae-badge--bottom-right"
+                }
+              ],
+              "fixedEls": [
+                {
+                  "tag": "div",
+                  "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+                  "text": "",
+                  "rect": {
+                    "x": 225,
+                    "y": 619,
+                    "w": 130,
+                    "h": 28
+                  },
+                  "position": "fixed",
+                  "z": "9999"
+                }
+              ],
+              "tables": [],
+              "truncated": [],
+              "truncatedCount": 0,
+              "wrappedLabels": [],
+              "wrappedLabelCount": 0,
+              "narrowCells": [],
+              "parentOverflow": [],
+              "parentOverflowCount": 0,
+              "probes": {
+                "headerHeight": null,
+                "canvases": [
+                  {
+                    "w": 122,
+                    "h": 50
+                  }
+                ],
+                "inputs": [
+                  {
+                    "type": "text",
+                    "placeholder": "请输入昵称（2-20个字符）",
+                    "w": 261,
+                    "h": 58,
+                    "placeholderLikelyClipped": true
+                  },
+                  {
+                    "type": "email",
+                    "placeholder": "请输入邮箱地址",
+                    "w": 261,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请输入密码",
+                    "w": 261,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请再次输入密码",
+                    "w": 261,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "text",
+                    "placeholder": "请输入验证码",
+                    "w": 131,
+                    "h": 58,
+                    "placeholderLikelyClipped": true
+                  }
+                ]
+              },
+              "perf": {
+                "cls": 0,
+                "lcp": 168,
+                "longTasks": 0,
+                "shifts": []
+              }
+            },
+            "scrollers": []
+          }
+        ]
+      },
+      "390x844": {
+        "url": "http://localhost:4173/HNGK2026/#/auth",
+        "consoleErrors": [
+          "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+        ],
+        "base": {
+          "viewport": {
+            "w": 390,
+            "h": 844
+          },
+          "pageHeight": 1127,
+          "docOverflow": {
+            "scrollWidth": 390,
+            "bodyScrollWidth": 390,
+            "innerWidth": 390,
+            "overflow": 0
+          },
+          "offscreen": [],
+          "offscreenCount": 0,
+          "smallTargets": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn",
+              "text": "",
+              "rect": {
+                "x": 281,
+                "y": 63,
+                "w": 52,
+                "h": 28
+              },
+              "w": 52,
+              "h": 28
+            },
+            {
+              "tag": "button",
+              "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+              "text": "注册指引",
+              "rect": {
+                "x": 267,
+                "y": 189,
+                "w": 66,
+                "h": 16
+              },
+              "w": 66,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "",
+              "rect": {
+                "x": 297,
+                "y": 614,
+                "w": 20,
+                "h": 20
+              },
+              "w": 20,
+              "h": 20
+            },
+            {
+              "tag": "button",
+              "cls": "text-2xl leading-none text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "×",
+              "rect": {
+                "x": 335,
+                "y": 166,
+                "w": 14,
+                "h": 24
+              },
+              "w": 14,
+              "h": 24
+            }
+          ],
+          "smallTargetCount": 4,
+          "occluded": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn",
+              "text": "",
+              "rect": {
+                "x": 281,
+                "y": 63,
+                "w": 52,
+                "h": 28
+              },
+              "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+            },
+            {
+              "tag": "button",
+              "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all text-gray-500 hover:text-gray-600",
+              "text": "登录",
+              "rect": {
+                "x": 61,
+                "y": 133,
+                "w": 134,
+                "h": 40
+              },
+              "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+            },
+            {
+              "tag": "button",
+              "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all bg-white text-gray-800 shadow-sm",
+              "text": "注册",
+              "rect": {
+                "x": 195,
+                "y": 133,
+                "w": 134,
+                "h": 40
+              },
+              "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+            },
+            {
+              "tag": "button",
+              "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+              "text": "注册指引",
+              "rect": {
+                "x": 267,
+                "y": 189,
+                "w": 66,
+                "h": 16
+              },
+              "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请输入昵称（2-20个字符）",
+              "rect": {
+                "x": 57,
+                "y": 391,
+                "w": 276,
+                "h": 58
+              },
+              "hit": "div.p-4 rounded-xl bg-gray-50"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请输入邮箱地址",
+              "rect": {
+                "x": 57,
+                "y": 493,
+                "w": 276,
+                "h": 58
+              },
+              "hit": "div.space-y-3"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-12 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-",
+              "text": "请输入密码",
+              "rect": {
+                "x": 57,
+                "y": 595,
+                "w": 276,
+                "h": 58
+              },
+              "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+            },
+            {
+              "tag": "button",
+              "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "",
+              "rect": {
+                "x": 297,
+                "y": 614,
+                "w": 20,
+                "h": 20
+              },
+              "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请再次输入密码",
+              "rect": {
+                "x": 57,
+                "y": 697,
+                "w": 276,
+                "h": 58
+              },
+              "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+            }
+          ],
+          "fixedEls": [
+            {
+              "tag": "div",
+              "cls": "fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4",
+              "text": "注册指引 × 1 设置昵称 输入2-20个字符的昵称，可用于登录和显示 2 填写邮箱 使用有效邮箱注",
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "w": 390,
+                "h": 844
+              },
+              "position": "fixed",
+              "z": "50"
+            },
+            {
+              "tag": "div",
+              "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+              "text": "",
+              "rect": {
+                "x": 240,
+                "y": 796,
+                "w": 130,
+                "h": 28
+              },
+              "position": "fixed",
+              "z": "9999"
+            }
+          ],
+          "tables": [],
+          "truncated": [],
+          "truncatedCount": 0,
+          "wrappedLabels": [],
+          "wrappedLabelCount": 0,
+          "narrowCells": [],
+          "parentOverflow": [],
+          "parentOverflowCount": 0,
+          "probes": {
+            "headerHeight": null,
+            "canvases": [
+              {
+                "w": 122,
+                "h": 50
+              }
+            ],
+            "inputs": [
+              {
+                "type": "text",
+                "placeholder": "请输入昵称（2-20个字符）",
+                "w": 276,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "email",
+                "placeholder": "请输入邮箱地址",
+                "w": 276,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "password",
+                "placeholder": "请输入密码",
+                "w": 276,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "password",
+                "placeholder": "请再次输入密码",
+                "w": 276,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "text",
+                "placeholder": "请输入验证码",
+                "w": 146,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              }
+            ]
+          },
+          "perf": {
+            "cls": 0,
+            "lcp": 188,
+            "longTasks": 0,
+            "shifts": []
+          }
+        },
+        "scrollers": [],
+        "flows": [
+          {
+            "name": "guide-modal",
+            "measure": {
+              "viewport": {
+                "w": 390,
+                "h": 844
+              },
+              "pageHeight": 1127,
+              "docOverflow": {
+                "scrollWidth": 390,
+                "bodyScrollWidth": 390,
+                "innerWidth": 390,
+                "overflow": 0
+              },
+              "offscreen": [],
+              "offscreenCount": 0,
+              "smallTargets": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 281,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "w": 52,
+                  "h": 28
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 267,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "w": 66,
+                  "h": 16
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 297,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "w": 20,
+                  "h": 20
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-2xl leading-none text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "×",
+                  "rect": {
+                    "x": 335,
+                    "y": 166,
+                    "w": 14,
+                    "h": 24
+                  },
+                  "w": 14,
+                  "h": 24
+                }
+              ],
+              "smallTargetCount": 4,
+              "occluded": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 281,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+                },
+                {
+                  "tag": "button",
+                  "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all text-gray-500 hover:text-gray-600",
+                  "text": "登录",
+                  "rect": {
+                    "x": 61,
+                    "y": 133,
+                    "w": 134,
+                    "h": 40
+                  },
+                  "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+                },
+                {
+                  "tag": "button",
+                  "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all bg-white text-gray-800 shadow-sm",
+                  "text": "注册",
+                  "rect": {
+                    "x": 195,
+                    "y": 133,
+                    "w": 134,
+                    "h": 40
+                  },
+                  "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 267,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请输入昵称（2-20个字符）",
+                  "rect": {
+                    "x": 57,
+                    "y": 391,
+                    "w": 276,
+                    "h": 58
+                  },
+                  "hit": "div.p-4 rounded-xl bg-gray-50"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请输入邮箱地址",
+                  "rect": {
+                    "x": 57,
+                    "y": 493,
+                    "w": 276,
+                    "h": 58
+                  },
+                  "hit": "div.space-y-3"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-12 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-",
+                  "text": "请输入密码",
+                  "rect": {
+                    "x": 57,
+                    "y": 595,
+                    "w": 276,
+                    "h": 58
+                  },
+                  "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 297,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请再次输入密码",
+                  "rect": {
+                    "x": 57,
+                    "y": 697,
+                    "w": 276,
+                    "h": 58
+                  },
+                  "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+                }
+              ],
+              "fixedEls": [
+                {
+                  "tag": "div",
+                  "cls": "fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4",
+                  "text": "注册指引 × 1 设置昵称 输入2-20个字符的昵称，可用于登录和显示 2 填写邮箱 使用有效邮箱注",
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 390,
+                    "h": 844
+                  },
+                  "position": "fixed",
+                  "z": "50"
+                },
+                {
+                  "tag": "div",
+                  "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+                  "text": "",
+                  "rect": {
+                    "x": 240,
+                    "y": 796,
+                    "w": 130,
+                    "h": 28
+                  },
+                  "position": "fixed",
+                  "z": "9999"
+                }
+              ],
+              "tables": [],
+              "truncated": [],
+              "truncatedCount": 0,
+              "wrappedLabels": [],
+              "wrappedLabelCount": 0,
+              "narrowCells": [],
+              "parentOverflow": [],
+              "parentOverflowCount": 0,
+              "probes": {
+                "headerHeight": null,
+                "canvases": [
+                  {
+                    "w": 122,
+                    "h": 50
+                  }
+                ],
+                "inputs": [
+                  {
+                    "type": "text",
+                    "placeholder": "请输入昵称（2-20个字符）",
+                    "w": 276,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "email",
+                    "placeholder": "请输入邮箱地址",
+                    "w": 276,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请输入密码",
+                    "w": 276,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请再次输入密码",
+                    "w": 276,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "text",
+                    "placeholder": "请输入验证码",
+                    "w": 146,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  }
+                ]
+              },
+              "perf": {
+                "cls": 0,
+                "lcp": 188,
+                "longTasks": 0,
+                "shifts": []
+              }
+            },
+            "scrollers": [],
+            "modal": {
+              "present": true,
+              "panel": {
+                "top": 137,
+                "bottom": 707,
+                "left": 16,
+                "right": 374,
+                "w": 358,
+                "h": 570
+              },
+              "viewport": {
+                "w": 390,
+                "h": 844
+              },
+              "clippedVertically": false,
+              "innerScrollable": false,
+              "scrollableHeights": [],
+              "closeButtonReachable": true,
+              "panelScrollHeight": 568,
+              "panelClientHeight": 568
+            }
+          },
+          {
+            "name": "form",
+            "measure": {
+              "viewport": {
+                "w": 390,
+                "h": 844
+              },
+              "pageHeight": 1127,
+              "docOverflow": {
+                "scrollWidth": 390,
+                "bodyScrollWidth": 390,
+                "innerWidth": 390,
+                "overflow": 0
+              },
+              "offscreen": [],
+              "offscreenCount": 0,
+              "smallTargets": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 281,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "w": 52,
+                  "h": 28
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 267,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "w": 66,
+                  "h": 16
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 297,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "smallTargetCount": 3,
+              "occluded": [],
+              "fixedEls": [
+                {
+                  "tag": "div",
+                  "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+                  "text": "",
+                  "rect": {
+                    "x": 240,
+                    "y": 796,
+                    "w": 130,
+                    "h": 28
+                  },
+                  "position": "fixed",
+                  "z": "9999"
+                }
+              ],
+              "tables": [],
+              "truncated": [],
+              "truncatedCount": 0,
+              "wrappedLabels": [],
+              "wrappedLabelCount": 0,
+              "narrowCells": [],
+              "parentOverflow": [],
+              "parentOverflowCount": 0,
+              "probes": {
+                "headerHeight": null,
+                "canvases": [
+                  {
+                    "w": 122,
+                    "h": 50
+                  }
+                ],
+                "inputs": [
+                  {
+                    "type": "text",
+                    "placeholder": "请输入昵称（2-20个字符）",
+                    "w": 276,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "email",
+                    "placeholder": "请输入邮箱地址",
+                    "w": 276,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请输入密码",
+                    "w": 276,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请再次输入密码",
+                    "w": 276,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "text",
+                    "placeholder": "请输入验证码",
+                    "w": 146,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  }
+                ]
+              },
+              "perf": {
+                "cls": 0,
+                "lcp": 188,
+                "longTasks": 0,
+                "shifts": []
+              }
+            },
+            "scrollers": []
+          }
+        ]
+      },
+      "414x896": {
+        "url": "http://localhost:4173/HNGK2026/#/auth",
+        "consoleErrors": [
+          "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+        ],
+        "base": {
+          "viewport": {
+            "w": 414,
+            "h": 896
+          },
+          "pageHeight": 1107,
+          "docOverflow": {
+            "scrollWidth": 414,
+            "bodyScrollWidth": 414,
+            "innerWidth": 414,
+            "overflow": 0
+          },
+          "offscreen": [],
+          "offscreenCount": 0,
+          "smallTargets": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn",
+              "text": "",
+              "rect": {
+                "x": 305,
+                "y": 63,
+                "w": 52,
+                "h": 28
+              },
+              "w": 52,
+              "h": 28
+            },
+            {
+              "tag": "button",
+              "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+              "text": "注册指引",
+              "rect": {
+                "x": 291,
+                "y": 189,
+                "w": 66,
+                "h": 16
+              },
+              "w": 66,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "",
+              "rect": {
+                "x": 321,
+                "y": 614,
+                "w": 20,
+                "h": 20
+              },
+              "w": 20,
+              "h": 20
+            },
+            {
+              "tag": "button",
+              "cls": "text-2xl leading-none text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "×",
+              "rect": {
+                "x": 359,
+                "y": 192,
+                "w": 14,
+                "h": 24
+              },
+              "w": 14,
+              "h": 24
+            }
+          ],
+          "smallTargetCount": 4,
+          "occluded": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn",
+              "text": "",
+              "rect": {
+                "x": 305,
+                "y": 63,
+                "w": 52,
+                "h": 28
+              },
+              "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+            },
+            {
+              "tag": "button",
+              "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all text-gray-500 hover:text-gray-600",
+              "text": "登录",
+              "rect": {
+                "x": 61,
+                "y": 133,
+                "w": 146,
+                "h": 40
+              },
+              "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+            },
+            {
+              "tag": "button",
+              "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all bg-white text-gray-800 shadow-sm",
+              "text": "注册",
+              "rect": {
+                "x": 207,
+                "y": 133,
+                "w": 146,
+                "h": 40
+              },
+              "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+            },
+            {
+              "tag": "button",
+              "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+              "text": "注册指引",
+              "rect": {
+                "x": 291,
+                "y": 189,
+                "w": 66,
+                "h": 16
+              },
+              "hit": "div.flex items-center justify-between mb-5"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请输入昵称（2-20个字符）",
+              "rect": {
+                "x": 57,
+                "y": 391,
+                "w": 300,
+                "h": 58
+              },
+              "hit": "p.text-sm text-gray-500"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请输入邮箱地址",
+              "rect": {
+                "x": 57,
+                "y": 493,
+                "w": 300,
+                "h": 58
+              },
+              "hit": "p.text-sm text-gray-500"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-12 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-",
+              "text": "请输入密码",
+              "rect": {
+                "x": 57,
+                "y": 595,
+                "w": 300,
+                "h": 58
+              },
+              "hit": "div.p-4 rounded-xl bg-gray-50"
+            },
+            {
+              "tag": "button",
+              "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "",
+              "rect": {
+                "x": 321,
+                "y": 614,
+                "w": 20,
+                "h": 20
+              },
+              "hit": "div.p-4 rounded-xl bg-gray-50"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请再次输入密码",
+              "rect": {
+                "x": 57,
+                "y": 697,
+                "w": 300,
+                "h": 58
+              },
+              "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+            },
+            {
+              "tag": "input",
+              "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+              "text": "请输入验证码",
+              "rect": {
+                "x": 57,
+                "y": 799,
+                "w": 170,
+                "h": 58
+              },
+              "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+            }
+          ],
+          "fixedEls": [
+            {
+              "tag": "div",
+              "cls": "fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4",
+              "text": "注册指引 × 1 设置昵称 输入2-20个字符的昵称，可用于登录和显示 2 填写邮箱 使用有效邮箱注",
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "w": 414,
+                "h": 896
+              },
+              "position": "fixed",
+              "z": "50"
+            },
+            {
+              "tag": "div",
+              "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+              "text": "",
+              "rect": {
+                "x": 264,
+                "y": 848,
+                "w": 130,
+                "h": 28
+              },
+              "position": "fixed",
+              "z": "9999"
+            }
+          ],
+          "tables": [],
+          "truncated": [],
+          "truncatedCount": 0,
+          "wrappedLabels": [],
+          "wrappedLabelCount": 0,
+          "narrowCells": [],
+          "parentOverflow": [],
+          "parentOverflowCount": 0,
+          "probes": {
+            "headerHeight": null,
+            "canvases": [
+              {
+                "w": 122,
+                "h": 50
+              }
+            ],
+            "inputs": [
+              {
+                "type": "text",
+                "placeholder": "请输入昵称（2-20个字符）",
+                "w": 300,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "email",
+                "placeholder": "请输入邮箱地址",
+                "w": 300,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "password",
+                "placeholder": "请输入密码",
+                "w": 300,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "password",
+                "placeholder": "请再次输入密码",
+                "w": 300,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "text",
+                "placeholder": "请输入验证码",
+                "w": 170,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              }
+            ]
+          },
+          "perf": {
+            "cls": 0,
+            "lcp": 172,
+            "longTasks": 0,
+            "shifts": []
+          }
+        },
+        "scrollers": [],
+        "flows": [
+          {
+            "name": "guide-modal",
+            "measure": {
+              "viewport": {
+                "w": 414,
+                "h": 896
+              },
+              "pageHeight": 1107,
+              "docOverflow": {
+                "scrollWidth": 414,
+                "bodyScrollWidth": 414,
+                "innerWidth": 414,
+                "overflow": 0
+              },
+              "offscreen": [],
+              "offscreenCount": 0,
+              "smallTargets": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 305,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "w": 52,
+                  "h": 28
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 291,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "w": 66,
+                  "h": 16
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 321,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "w": 20,
+                  "h": 20
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-2xl leading-none text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "×",
+                  "rect": {
+                    "x": 359,
+                    "y": 192,
+                    "w": 14,
+                    "h": 24
+                  },
+                  "w": 14,
+                  "h": 24
+                }
+              ],
+              "smallTargetCount": 4,
+              "occluded": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 305,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+                },
+                {
+                  "tag": "button",
+                  "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all text-gray-500 hover:text-gray-600",
+                  "text": "登录",
+                  "rect": {
+                    "x": 61,
+                    "y": 133,
+                    "w": 146,
+                    "h": 40
+                  },
+                  "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+                },
+                {
+                  "tag": "button",
+                  "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all bg-white text-gray-800 shadow-sm",
+                  "text": "注册",
+                  "rect": {
+                    "x": 207,
+                    "y": 133,
+                    "w": 146,
+                    "h": 40
+                  },
+                  "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 291,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "hit": "div.flex items-center justify-between mb-5"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请输入昵称（2-20个字符）",
+                  "rect": {
+                    "x": 57,
+                    "y": 391,
+                    "w": 300,
+                    "h": 58
+                  },
+                  "hit": "p.text-sm text-gray-500"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请输入邮箱地址",
+                  "rect": {
+                    "x": 57,
+                    "y": 493,
+                    "w": 300,
+                    "h": 58
+                  },
+                  "hit": "p.text-sm text-gray-500"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-12 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-",
+                  "text": "请输入密码",
+                  "rect": {
+                    "x": 57,
+                    "y": 595,
+                    "w": 300,
+                    "h": 58
+                  },
+                  "hit": "div.p-4 rounded-xl bg-gray-50"
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 321,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "hit": "div.p-4 rounded-xl bg-gray-50"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请再次输入密码",
+                  "rect": {
+                    "x": 57,
+                    "y": 697,
+                    "w": 300,
+                    "h": 58
+                  },
+                  "hit": "div.glass rounded-2xl p-6 w-full max-w-lg shadow-xl"
+                },
+                {
+                  "tag": "input",
+                  "cls": "w-full pl-12 pr-4 py-4 bg-white border border-gray-200 rounded-xl text-gray-800 focus:ring-primary-500/30 focus:border-primary-400 outline-n",
+                  "text": "请输入验证码",
+                  "rect": {
+                    "x": 57,
+                    "y": 799,
+                    "w": 170,
+                    "h": 58
+                  },
+                  "hit": "div.fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center"
+                }
+              ],
+              "fixedEls": [
+                {
+                  "tag": "div",
+                  "cls": "fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4",
+                  "text": "注册指引 × 1 设置昵称 输入2-20个字符的昵称，可用于登录和显示 2 填写邮箱 使用有效邮箱注",
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 414,
+                    "h": 896
+                  },
+                  "position": "fixed",
+                  "z": "50"
+                },
+                {
+                  "tag": "div",
+                  "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+                  "text": "",
+                  "rect": {
+                    "x": 264,
+                    "y": 848,
+                    "w": 130,
+                    "h": 28
+                  },
+                  "position": "fixed",
+                  "z": "9999"
+                }
+              ],
+              "tables": [],
+              "truncated": [],
+              "truncatedCount": 0,
+              "wrappedLabels": [],
+              "wrappedLabelCount": 0,
+              "narrowCells": [],
+              "parentOverflow": [],
+              "parentOverflowCount": 0,
+              "probes": {
+                "headerHeight": null,
+                "canvases": [
+                  {
+                    "w": 122,
+                    "h": 50
+                  }
+                ],
+                "inputs": [
+                  {
+                    "type": "text",
+                    "placeholder": "请输入昵称（2-20个字符）",
+                    "w": 300,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "email",
+                    "placeholder": "请输入邮箱地址",
+                    "w": 300,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请输入密码",
+                    "w": 300,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请再次输入密码",
+                    "w": 300,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "text",
+                    "placeholder": "请输入验证码",
+                    "w": 170,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  }
+                ]
+              },
+              "perf": {
+                "cls": 0,
+                "lcp": 172,
+                "longTasks": 0,
+                "shifts": []
+              }
+            },
+            "scrollers": [],
+            "modal": {
+              "present": true,
+              "panel": {
+                "top": 163,
+                "bottom": 733,
+                "left": 16,
+                "right": 398,
+                "w": 382,
+                "h": 570
+              },
+              "viewport": {
+                "w": 414,
+                "h": 896
+              },
+              "clippedVertically": false,
+              "innerScrollable": false,
+              "scrollableHeights": [],
+              "closeButtonReachable": true,
+              "panelScrollHeight": 568,
+              "panelClientHeight": 568
+            }
+          },
+          {
+            "name": "form",
+            "measure": {
+              "viewport": {
+                "w": 414,
+                "h": 896
+              },
+              "pageHeight": 1107,
+              "docOverflow": {
+                "scrollWidth": 414,
+                "bodyScrollWidth": 414,
+                "innerWidth": 414,
+                "overflow": 0
+              },
+              "offscreen": [],
+              "offscreenCount": 0,
+              "smallTargets": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 305,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "w": 52,
+                  "h": 28
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 291,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "w": 66,
+                  "h": 16
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 321,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "smallTargetCount": 3,
+              "occluded": [],
+              "fixedEls": [
+                {
+                  "tag": "div",
+                  "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+                  "text": "",
+                  "rect": {
+                    "x": 264,
+                    "y": 848,
+                    "w": 130,
+                    "h": 28
+                  },
+                  "position": "fixed",
+                  "z": "9999"
+                }
+              ],
+              "tables": [],
+              "truncated": [],
+              "truncatedCount": 0,
+              "wrappedLabels": [],
+              "wrappedLabelCount": 0,
+              "narrowCells": [],
+              "parentOverflow": [],
+              "parentOverflowCount": 0,
+              "probes": {
+                "headerHeight": null,
+                "canvases": [
+                  {
+                    "w": 122,
+                    "h": 50
+                  }
+                ],
+                "inputs": [
+                  {
+                    "type": "text",
+                    "placeholder": "请输入昵称（2-20个字符）",
+                    "w": 300,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "email",
+                    "placeholder": "请输入邮箱地址",
+                    "w": 300,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请输入密码",
+                    "w": 300,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请再次输入密码",
+                    "w": 300,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "text",
+                    "placeholder": "请输入验证码",
+                    "w": 170,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  }
+                ]
+              },
+              "perf": {
+                "cls": 0,
+                "lcp": 172,
+                "longTasks": 0,
+                "shifts": []
+              }
+            },
+            "scrollers": []
+          }
+        ]
+      },
+      "844x390-landscape": {
+        "url": "http://localhost:4173/HNGK2026/#/auth",
+        "consoleErrors": [
+          "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+        ],
+        "base": {
+          "viewport": {
+            "w": 844,
+            "h": 390
+          },
+          "pageHeight": 1107,
+          "docOverflow": {
+            "scrollWidth": 844,
+            "bodyScrollWidth": 844,
+            "innerWidth": 844,
+            "overflow": 0
+          },
+          "offscreen": [],
+          "offscreenCount": 0,
+          "smallTargets": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn",
+              "text": "",
+              "rect": {
+                "x": 561,
+                "y": 63,
+                "w": 52,
+                "h": 28
+              },
+              "w": 52,
+              "h": 28
+            },
+            {
+              "tag": "button",
+              "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+              "text": "注册指引",
+              "rect": {
+                "x": 547,
+                "y": 189,
+                "w": 66,
+                "h": 16
+              },
+              "w": 66,
+              "h": 16
+            },
+            {
+              "tag": "button",
+              "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "",
+              "rect": {
+                "x": 577,
+                "y": 614,
+                "w": 20,
+                "h": 20
+              },
+              "w": 20,
+              "h": 20
+            },
+            {
+              "tag": "button",
+              "cls": "text-2xl leading-none text-gray-400 hover:text-gray-500 transition-colors",
+              "text": "×",
+              "rect": {
+                "x": 639,
+                "y": -41,
+                "w": 14,
+                "h": 24
+              },
+              "w": 14,
+              "h": 24
+            }
+          ],
+          "smallTargetCount": 4,
+          "occluded": [
+            {
+              "tag": "button",
+              "cls": "theme-toggle-btn",
+              "text": "",
+              "rect": {
+                "x": 561,
+                "y": 63,
+                "w": 52,
+                "h": 28
+              },
+              "hit": "div.p-4 rounded-xl bg-gray-50"
+            },
+            {
+              "tag": "button",
+              "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all text-gray-500 hover:text-gray-600",
+              "text": "登录",
+              "rect": {
+                "x": 235,
+                "y": 133,
+                "w": 187,
+                "h": 40
+              },
+              "hit": "p.text-sm text-gray-500"
+            },
+            {
+              "tag": "button",
+              "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all bg-white text-gray-800 shadow-sm",
+              "text": "注册",
+              "rect": {
+                "x": 422,
+                "y": 133,
+                "w": 187,
+                "h": 40
+              },
+              "hit": "div.flex items-start gap-3"
+            },
+            {
+              "tag": "button",
+              "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+              "text": "注册指引",
+              "rect": {
+                "x": 547,
+                "y": 189,
+                "w": 66,
+                "h": 16
+              },
+              "hit": "div.p-4 rounded-xl bg-gray-50"
+            }
+          ],
+          "fixedEls": [
+            {
+              "tag": "div",
+              "cls": "fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4",
+              "text": "注册指引 × 1 设置昵称 输入2-20个字符的昵称，可用于登录和显示 2 填写邮箱 使用有效邮箱注",
+              "rect": {
+                "x": 0,
+                "y": 0,
+                "w": 844,
+                "h": 390
+              },
+              "position": "fixed",
+              "z": "50"
+            },
+            {
+              "tag": "div",
+              "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+              "text": "",
+              "rect": {
+                "x": 694,
+                "y": 342,
+                "w": 130,
+                "h": 28
+              },
+              "position": "fixed",
+              "z": "9999"
+            }
+          ],
+          "tables": [],
+          "truncated": [],
+          "truncatedCount": 0,
+          "wrappedLabels": [],
+          "wrappedLabelCount": 0,
+          "narrowCells": [],
+          "parentOverflow": [],
+          "parentOverflowCount": 0,
+          "probes": {
+            "headerHeight": null,
+            "canvases": [
+              {
+                "w": 122,
+                "h": 50
+              }
+            ],
+            "inputs": [
+              {
+                "type": "text",
+                "placeholder": "请输入昵称（2-20个字符）",
+                "w": 382,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "email",
+                "placeholder": "请输入邮箱地址",
+                "w": 382,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "password",
+                "placeholder": "请输入密码",
+                "w": 382,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "password",
+                "placeholder": "请再次输入密码",
+                "w": 382,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              },
+              {
+                "type": "text",
+                "placeholder": "请输入验证码",
+                "w": 252,
+                "h": 58,
+                "placeholderLikelyClipped": false
+              }
+            ]
+          },
+          "perf": {
+            "cls": 0,
+            "lcp": 176,
+            "longTasks": 0,
+            "shifts": []
+          }
+        },
+        "scrollers": [],
+        "flows": [
+          {
+            "name": "guide-modal",
+            "measure": {
+              "viewport": {
+                "w": 844,
+                "h": 390
+              },
+              "pageHeight": 1107,
+              "docOverflow": {
+                "scrollWidth": 844,
+                "bodyScrollWidth": 844,
+                "innerWidth": 844,
+                "overflow": 0
+              },
+              "offscreen": [],
+              "offscreenCount": 0,
+              "smallTargets": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 561,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "w": 52,
+                  "h": 28
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 547,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "w": 66,
+                  "h": 16
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 577,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "w": 20,
+                  "h": 20
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-2xl leading-none text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "×",
+                  "rect": {
+                    "x": 639,
+                    "y": -41,
+                    "w": 14,
+                    "h": 24
+                  },
+                  "w": 14,
+                  "h": 24
+                }
+              ],
+              "smallTargetCount": 4,
+              "occluded": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 561,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "hit": "div.p-4 rounded-xl bg-gray-50"
+                },
+                {
+                  "tag": "button",
+                  "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all text-gray-500 hover:text-gray-600",
+                  "text": "登录",
+                  "rect": {
+                    "x": 235,
+                    "y": 133,
+                    "w": 187,
+                    "h": 40
+                  },
+                  "hit": "p.text-sm text-gray-500"
+                },
+                {
+                  "tag": "button",
+                  "cls": "flex-1 py-2.5 rounded-lg text-sm font-medium transition-all bg-white text-gray-800 shadow-sm",
+                  "text": "注册",
+                  "rect": {
+                    "x": 422,
+                    "y": 133,
+                    "w": 187,
+                    "h": 40
+                  },
+                  "hit": "div.flex items-start gap-3"
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 547,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "hit": "div.p-4 rounded-xl bg-gray-50"
+                }
+              ],
+              "fixedEls": [
+                {
+                  "tag": "div",
+                  "cls": "fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4",
+                  "text": "注册指引 × 1 设置昵称 输入2-20个字符的昵称，可用于登录和显示 2 填写邮箱 使用有效邮箱注",
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 844,
+                    "h": 390
+                  },
+                  "position": "fixed",
+                  "z": "50"
+                },
+                {
+                  "tag": "div",
+                  "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+                  "text": "",
+                  "rect": {
+                    "x": 694,
+                    "y": 342,
+                    "w": 130,
+                    "h": 28
+                  },
+                  "position": "fixed",
+                  "z": "9999"
+                }
+              ],
+              "tables": [],
+              "truncated": [],
+              "truncatedCount": 0,
+              "wrappedLabels": [],
+              "wrappedLabelCount": 0,
+              "narrowCells": [],
+              "parentOverflow": [],
+              "parentOverflowCount": 0,
+              "probes": {
+                "headerHeight": null,
+                "canvases": [
+                  {
+                    "w": 122,
+                    "h": 50
+                  }
+                ],
+                "inputs": [
+                  {
+                    "type": "text",
+                    "placeholder": "请输入昵称（2-20个字符）",
+                    "w": 382,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "email",
+                    "placeholder": "请输入邮箱地址",
+                    "w": 382,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请输入密码",
+                    "w": 382,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请再次输入密码",
+                    "w": 382,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "text",
+                    "placeholder": "请输入验证码",
+                    "w": 252,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  }
+                ]
+              },
+              "perf": {
+                "cls": 0,
+                "lcp": 176,
+                "longTasks": 0,
+                "shifts": []
+              }
+            },
+            "scrollers": [],
+            "modal": {
+              "present": true,
+              "panel": {
+                "top": -70,
+                "bottom": 460,
+                "left": 166,
+                "right": 678,
+                "w": 512,
+                "h": 530
+              },
+              "viewport": {
+                "w": 844,
+                "h": 390
+              },
+              "clippedVertically": true,
+              "innerScrollable": false,
+              "scrollableHeights": [],
+              "closeButtonReachable": false,
+              "panelScrollHeight": 528,
+              "panelClientHeight": 528
+            }
+          },
+          {
+            "name": "form",
+            "measure": {
+              "viewport": {
+                "w": 844,
+                "h": 390
+              },
+              "pageHeight": 1107,
+              "docOverflow": {
+                "scrollWidth": 844,
+                "bodyScrollWidth": 844,
+                "innerWidth": 844,
+                "overflow": 0
+              },
+              "offscreen": [],
+              "offscreenCount": 0,
+              "smallTargets": [
+                {
+                  "tag": "button",
+                  "cls": "theme-toggle-btn",
+                  "text": "",
+                  "rect": {
+                    "x": 561,
+                    "y": 63,
+                    "w": 52,
+                    "h": 28
+                  },
+                  "w": 52,
+                  "h": 28
+                },
+                {
+                  "tag": "button",
+                  "cls": "text-xs flex items-center gap-1 transition-colors text-primary-600 hover:text-primary-700",
+                  "text": "注册指引",
+                  "rect": {
+                    "x": 547,
+                    "y": 189,
+                    "w": 66,
+                    "h": 16
+                  },
+                  "w": 66,
+                  "h": 16
+                },
+                {
+                  "tag": "button",
+                  "cls": "absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-500 transition-colors",
+                  "text": "",
+                  "rect": {
+                    "x": 577,
+                    "y": 614,
+                    "w": 20,
+                    "h": 20
+                  },
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "smallTargetCount": 3,
+              "occluded": [],
+              "fixedEls": [
+                {
+                  "tag": "div",
+                  "cls": "trae-badge trae-badge--dark trae-badge--bottom-right",
+                  "text": "",
+                  "rect": {
+                    "x": 694,
+                    "y": 342,
+                    "w": 130,
+                    "h": 28
+                  },
+                  "position": "fixed",
+                  "z": "9999"
+                }
+              ],
+              "tables": [],
+              "truncated": [],
+              "truncatedCount": 0,
+              "wrappedLabels": [],
+              "wrappedLabelCount": 0,
+              "narrowCells": [],
+              "parentOverflow": [],
+              "parentOverflowCount": 0,
+              "probes": {
+                "headerHeight": null,
+                "canvases": [
+                  {
+                    "w": 122,
+                    "h": 50
+                  }
+                ],
+                "inputs": [
+                  {
+                    "type": "text",
+                    "placeholder": "请输入昵称（2-20个字符）",
+                    "w": 382,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "email",
+                    "placeholder": "请输入邮箱地址",
+                    "w": 382,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请输入密码",
+                    "w": 382,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "password",
+                    "placeholder": "请再次输入密码",
+                    "w": 382,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  },
+                  {
+                    "type": "text",
+                    "placeholder": "请输入验证码",
+                    "w": 252,
+                    "h": 58,
+                    "placeholderLikelyClipped": false
+                  }
+                ]
+              },
+              "perf": {
+                "cls": 0,
+                "lcp": 176,
+                "longTasks": 0,
+                "shifts": []
+              }
+            },
+            "scrollers": []
+          }
+        ]
+      }
+    }
+  }
+}
