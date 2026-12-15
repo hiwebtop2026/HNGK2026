@@ -1,0 +1,217 @@
+--- a/src/lib/supabase.ts
++++ b/src/lib/supabase.ts
+@@ -26,7 +26,6 @@
+ // 数据库表名
+ export const TABLES = {
+   USERS: 'profiles',
+-  VOLUNTEER_PLANS: 'volunteer_plans',
+   ADMISSION_SCORES: 'admission_scores',
+   SUBJECT_REQUIREMENTS: 'subject_requirements',
+ } as const;
+\ No newline at end of file
+--- a/scripts/clear_all_users.sql
++++ b/scripts/clear_all_users.sql
+@@ -10,17 +10,12 @@
+ UNION ALL
+ SELECT 'profiles', count(*) FROM profiles
+ UNION ALL
+-SELECT 'usage_logs', count(*) FROM usage_logs
+-UNION ALL
+-SELECT 'volunteer_plans', count(*) FROM volunteer_plans;
++SELECT 'usage_logs', count(*) FROM usage_logs;
+ 
+ -- ============================================
+ -- 确认无误后，取消注释下面的语句执行清理
+ -- ============================================
+ 
+--- -- 2. 删除用户志愿方案
+--- DELETE FROM volunteer_plans;
+-
+ -- -- 3. 删除用户操作日志
+ -- DELETE FROM usage_logs;
+ 
+@@ -33,7 +28,6 @@
+ -- -- 6. 重置序列（可选，清理后重置自增ID）
+ -- SELECT setval('profiles_id_seq', 1);
+ -- SELECT setval('usage_logs_id_seq', 1);
+--- SELECT setval('volunteer_plans_id_seq', 1);
+ 
+ -- -- 7. 验证清理结果
+ -- SELECT '清理后统计' AS message;
+@@ -41,6 +35,4 @@
+ -- UNION ALL
+ -- SELECT 'profiles', count(*) FROM profiles
+ -- UNION ALL
+--- SELECT 'usage_logs', count(*) FROM usage_logs
+--- UNION ALL
+--- SELECT 'volunteer_plans', count(*) FROM volunteer_plans;
++-- SELECT 'usage_logs', count(*) FROM usage_logs;
+--- a/scripts/clear_all_users.py
++++ b/scripts/clear_all_users.py
+@@ -26,7 +26,6 @@
+     print("  - auth.users（认证用户）")
+     print("  - profiles（用户昵称映射）")
+     print("  - usage_logs（用户操作日志）")
+-    print("  - volunteer_plans（用户志愿方案）")
+     print("\n⚠️  此操作不可撤销！")
+     
+     confirm = input("\n请输入 YES 确认执行：")
+@@ -47,9 +46,6 @@
+         usage_logs_res = supabase.table('usage_logs').select('*', count='exact').execute()
+         print(f"  usage_logs 表: {usage_logs_res.count} 条记录")
+         
+-        volunteer_plans_res = supabase.table('volunteer_plans').select('*', count='exact').execute()
+-        print(f"  volunteer_plans 表: {volunteer_plans_res.count} 条记录")
+-
+         auth_users_res = supabase.auth.admin.list_users()
+         auth_count = len(auth_users_res.users)
+         print(f"  auth.users 表: {auth_count} 个用户")
+@@ -57,19 +53,15 @@
+         print("\n🗑️  开始清理...")
+         print("-" * 50)
+ 
+-        print("  1. 删除 volunteer_plans 表数据...")
+-        supabase.table('volunteer_plans').delete().neq('id', 0).execute()
+-        print("     ✅ 完成")
+-
+-        print("  2. 删除 usage_logs 表数据...")
++        print("  1. 删除 usage_logs 表数据...")
+         supabase.table('usage_logs').delete().neq('id', 0).execute()
+         print("     ✅ 完成")
+ 
+-        print("  3. 删除 profiles 表数据...")
++        print("  2. 删除 profiles 表数据...")
+         supabase.table('profiles').delete().neq('id', 0).execute()
+         print("     ✅ 完成")
+ 
+-        print(f"  4. 删除 auth.users 表中的 {auth_count} 个用户...")
++        print(f"  3. 删除 auth.users 表中的 {auth_count} 个用户...")
+         for user in auth_users_res.users:
+             try:
+                 supabase.auth.admin.delete_user(user.id)
+--- a/supabase/migrations/20261215000000_rls_single_source.sql
++++ b/supabase/migrations/20261215000000_rls_single_source.sql
+@@ -16,7 +16,7 @@
+ -- 设计原则：
+ --   * 公开参考数据（分数线 / 一分一段 / 科目要求 / 院校信息）：仅开放 SELECT，
+ --     anon 与 authenticated 都只能读，任何前端写入一律拒绝；
+---   * 用户私有数据（profiles / usage_logs / volunteer_plans）：按 auth.uid()
++--   * 用户私有数据（profiles / usage_logs）：按 auth.uid()
+ --     行级隔离，只允许本人读写，禁止跨用户访问；
+ --   * auth_otps（验证码）：仅供 Edge Function 使用 service_role 访问，
+ --     因此只启用 RLS、不建任何策略（等价于对 anon/authenticated 全拒绝）；
+@@ -46,7 +46,6 @@
+     'school_info',
+     'profiles',
+     'usage_logs',
+-    'volunteer_plans',
+     'auth_otps'
+   ];
+ BEGIN
+@@ -127,27 +126,6 @@
+   END IF;
+ END $$;
+ 
+--- 3.3 volunteer_plans：本人志愿方案的增删改查（业务需要，全部限本人行）
+-DO $$
+-BEGIN
+-  IF to_regclass('public.volunteer_plans') IS NOT NULL
+-     AND EXISTS (
+-       SELECT 1 FROM information_schema.columns
+-       WHERE table_schema = 'public' AND table_name = 'volunteer_plans' AND column_name = 'user_id'
+-     ) THEN
+-    EXECUTE 'CREATE POLICY volunteer_plans_select_own ON public.volunteer_plans '
+-         || 'FOR SELECT TO authenticated USING (auth.uid() = user_id)';
+-    EXECUTE 'CREATE POLICY volunteer_plans_insert_own ON public.volunteer_plans '
+-         || 'FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id)';
+-    EXECUTE 'CREATE POLICY volunteer_plans_update_own ON public.volunteer_plans '
+-         || 'FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id)';
+-    EXECUTE 'CREATE POLICY volunteer_plans_delete_own ON public.volunteer_plans '
+-         || 'FOR DELETE TO authenticated USING (auth.uid() = user_id)';
+-  ELSE
+-    RAISE NOTICE 'volunteer_plans 不存在或缺少 user_id 列，已跳过策略创建（仅启用 RLS，默认拒绝）';
+-  END IF;
+-END $$;
+-
+ -- 3.4 auth_otps：仅 service_role（Edge Function send-otp）可访问。
+ --     启用 RLS 后不创建任何策略，anon/authenticated 的读写全部被拒绝。
+ 
+@@ -198,7 +176,7 @@
+   AND tablename IN (
+     'admission_scores', 'major_scores', 'score_distribution',
+     'subject_requirements', 'school_info',
+-    'profiles', 'usage_logs', 'volunteer_plans', 'auth_otps'
++    'profiles', 'usage_logs', 'auth_otps'
+   )
+ ORDER BY tablename, cmd, policyname;
+ 
+@@ -211,7 +189,7 @@
+   AND c.relname IN (
+     'admission_scores', 'major_scores', 'score_distribution',
+     'subject_requirements', 'school_info',
+-    'profiles', 'usage_logs', 'volunteer_plans', 'auth_otps'
++    'profiles', 'usage_logs', 'auth_otps'
+   )
+ ORDER BY c.relname;
+ 
+--- a/supabase/verify_rls.sql
++++ b/supabase/verify_rls.sql
+@@ -11,7 +11,7 @@
+ -- 检查内容：
+ --   1. 9 张目标表是否都存在、是否都已启用 RLS；
+ --   2. 公开参考表只允许 SELECT，不允许任何写策略；
+---   3. 用户私有表（profiles / usage_logs / volunteer_plans）策略是否按 auth.uid() 隔离；
++--   3. 用户私有表（profiles / usage_logs）策略是否按 auth.uid() 隔离；
+ --   4. auth_otps 是否“启用 RLS + 零策略”（等价于仅 service_role 可访问）；
+ --   5. 不存在授予 anon 的写策略；
+ --   6. 视图是否以 security_invoker 执行（替代 PG 不支持的 ALTER VIEW ... ENABLE RLS）。
+@@ -36,7 +36,6 @@
+     ('school_info'),
+     ('profiles'),
+     ('usage_logs'),
+-    ('volunteer_plans'),
+     ('auth_otps')
+ ) AS t(table_name)
+ LEFT JOIN pg_class c
+@@ -54,7 +53,7 @@
+   AND tablename IN (
+     'admission_scores', 'major_scores', 'score_distribution',
+     'subject_requirements', 'school_info',
+-    'profiles', 'usage_logs', 'volunteer_plans', 'auth_otps'
++    'profiles', 'usage_logs', 'auth_otps'
+   )
+ ORDER BY tablename, cmd, policyname;
+ 
+@@ -77,7 +76,7 @@
+ SELECT tablename, policyname, cmd, roles, qual, with_check
+ FROM pg_policies
+ WHERE schemaname = 'public'
+-  AND tablename IN ('profiles', 'usage_logs', 'volunteer_plans')
++  AND tablename IN ('profiles', 'usage_logs')
+   AND COALESCE(qual, '') NOT ILIKE '%uid()%'
+   AND COALESCE(with_check, '') NOT ILIKE '%uid()%'
+ ORDER BY tablename, cmd, policyname;
+@@ -136,7 +135,6 @@
+     'school_info',
+     'profiles',
+     'usage_logs',
+-    'volunteer_plans',
+     'auth_otps'
+   ];
+   public_tables text[] := ARRAY[
+@@ -146,7 +144,7 @@
+     'subject_requirements',
+     'school_info'
+   ];
+-  private_tables text[] := ARRAY['profiles', 'usage_logs', 'volunteer_plans'];
++  private_tables text[] := ARRAY['profiles', 'usage_logs'];
+   views text[] := ARRAY[
+     'score_distribution_stats',
+     'admission_score_stats',
+@@ -254,5 +252,5 @@
+     RAISE EXCEPTION 'RLS 验证失败（% 项）：%', array_length(failures, 1), array_to_string(failures, ' | ');
+   END IF;
+ 
+-  RAISE NOTICE 'RLS 验证通过：9 张目标表 RLS 已启用，公开表只读、私有表按 auth.uid() 隔离、auth_otps 零策略、视图 security_invoker 已生效。';
++  RAISE NOTICE 'RLS 验证通过：8 张目标表 RLS 已启用，公开表只读、私有表按 auth.uid() 隔离、auth_otps 零策略、视图 security_invoker 已生效。';
+ END $$;

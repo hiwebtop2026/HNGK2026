@@ -7,18 +7,18 @@
 --- 先决条件：各业务表已由建表脚本创建（supabase_admission_scores.sql、
 ---   supabase_major_scores.sql、create_score_distribution.sql、supabase_setup.sql、
 ---   profiles_table_setup.sql）。本脚本对不存在的表只跳过并提示，不会中断。
-+-- 先决条件：9 张业务表必须全部存在（由建表脚本或
++-- 先决条件：8 张业务表必须全部存在（由建表脚本或
 +--   20261214000000_p3_create_missing_tables.sql 创建）。
 +--   本脚本执行前做 fail-closed 前置检查：任一表/关键列缺失立即抛异常中断，
 +--   不再"跳过并提示"，避免新环境静默漏建表却显示迁移成功。
  --
  -- 设计原则：
  --   * 公开参考数据（分数线 / 一分一段 / 科目要求 / 院校信息）：仅开放 SELECT，
-@@ -32,6 +33,59 @@
+@@ -32,6 +33,57 @@
  -- ============================================================
  
  -- ------------------------------------------------------------
-+-- 0. 前置检查（fail-closed）：9 张表与关键列必须存在
++-- 0. 前置检查（fail-closed）：8 张表与关键列必须存在
 +-- ------------------------------------------------------------
 +DO $$
 +DECLARE
@@ -34,13 +34,11 @@
 +    'school_info',
 +    'profiles',
 +    'usage_logs',
-+    'volunteer_plans',
 +    'auth_otps'
 +  ];
 +  required_columns text[][] := ARRAY[
 +    ['profiles', 'id'],
-+    ['usage_logs', 'user_id'],
-+    ['volunteer_plans', 'user_id']
++    ['usage_logs', 'user_id']
 +  ];
 +BEGIN
 +  FOREACH t IN ARRAY target_tables LOOP
@@ -74,7 +72,7 @@
  -- 1. 启用 RLS，并清空既有策略（含历史遗留的开放写策略）
  -- ------------------------------------------------------------
  DO $$
-@@ -52,8 +106,7 @@
+@@ -51,8 +103,7 @@
  BEGIN
    FOREACH t IN ARRAY target_tables LOOP
      IF to_regclass(format('public.%I', t)) IS NULL THEN
@@ -84,7 +82,7 @@
      END IF;
  
      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
-@@ -84,7 +137,7 @@
+@@ -83,7 +134,7 @@
  BEGIN
    FOREACH t IN ARRAY read_only_tables LOOP
      IF to_regclass(format('public.%I', t)) IS NULL THEN
@@ -93,7 +91,7 @@
      END IF;
      EXECUTE format(
        'CREATE POLICY %I ON public.%I FOR SELECT TO anon, authenticated USING (true)',
-@@ -109,6 +162,8 @@
+@@ -108,6 +159,8 @@
           || 'FOR SELECT TO authenticated USING (auth.uid() = id)';
      EXECUTE 'CREATE POLICY profiles_update_own ON public.profiles '
           || 'FOR UPDATE TO authenticated USING (auth.uid() = id) WITH CHECK (auth.uid() = id)';
@@ -102,7 +100,7 @@
    END IF;
  END $$;
  
-@@ -124,6 +179,8 @@
+@@ -123,6 +176,8 @@
           || 'FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id)';
      EXECUTE 'CREATE POLICY usage_logs_select_own ON public.usage_logs '
           || 'FOR SELECT TO authenticated USING (auth.uid() = user_id)';
@@ -111,16 +109,7 @@
    END IF;
  END $$;
  
-@@ -144,7 +201,7 @@
-     EXECUTE 'CREATE POLICY volunteer_plans_delete_own ON public.volunteer_plans '
-          || 'FOR DELETE TO authenticated USING (auth.uid() = user_id)';
-   ELSE
--    RAISE NOTICE 'volunteer_plans 不存在或缺少 user_id 列，已跳过策略创建（仅启用 RLS，默认拒绝）';
-+    RAISE EXCEPTION 'public.volunteer_plans 不存在或缺少 user_id 列，无法创建策略（前置检查应已拦截）';
-   END IF;
- END $$;
- 
-@@ -182,8 +239,8 @@
+@@ -160,8 +215,8 @@
        EXECUTE format('ALTER VIEW public.%I SET (security_invoker = true)', v);
        RAISE NOTICE '已设置 security_invoker: public.%', v;
      EXCEPTION WHEN OTHERS THEN

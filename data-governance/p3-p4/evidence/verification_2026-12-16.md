@@ -126,26 +126,26 @@ CREATE VIEW dep_on_stats AS SELECT school_name FROM admission_score_stats;
 -> ERROR: 存在依赖这三个视图的下游对象，需先人工评估: public.dep_on_stats
 ```
 
-### 3.3 RLS fail-fast 补丁测试
+### 3.3 RLS fail-fast 补丁测试（volunteer_plans 已删除后的版本）
 
-对 `data-governance/p3-p4/p3/rls_single_source_fail_fast.diff` 应用后的文件：
+对 `data-governance/p3-p4/p3/rls_single_source_fail_fast.diff`（基于删除 volunteer_plans 后的 RLS 文件重新生成）应用后的文件：
 
 ```text
-9 张表 + 关键列齐全:
+8 张表 + 关键列齐全:
   run 1 OK
   run 2 OK
-  策略数 = 13
+  策略数 = 9
   auth_otps 策略数 = 0
-  relrowsecurity: 9 张表全部 true
+  relrowsecurity: 8 张表全部 true
 
-删除 volunteer_plans 后:
-  RAISE EXCEPTION: 缺少 表 public.volunteer_plans
+删除 usage_logs 后:
+  RAISE EXCEPTION: 缺少 表 public.usage_logs
 
 删除 profiles.id 列后:
   RAISE EXCEPTION: 缺少 列 public.profiles.id
 ```
 
-### 3.4 P3 生成器测试（用合成 dump，不代表真实 schema）
+### 3.4 P3 生成器测试（用合成 dump，不代表真实 schema；当前已收起）
 
 ```text
 P3_DUMP_DIR=/tmp/p3dumps OUT=/tmp/p3gen.sql bash build_p3_migration.sh
@@ -161,3 +161,38 @@ P3_DUMP_DIR=/tmp/p3dumps OUT=/tmp/p3gen.sql bash build_p3_migration.sh
 ```
 
 说明：这一步只验证"装配 + 幂等"逻辑，**不验证** `auth_otps` / `volunteer_plans` 的真实结构。
+`volunteer_plans` 已被判定删除，生成器/模板按指示暂收起；恢复使用前必须删掉 `volunteer_plans` 段。
+
+### 3.5 P0 锁死迁移测试
+
+对 `supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql`：
+
+```text
+初始状态（模拟泄露）:
+  rls=false, anon SELECT=true, authenticated INSERT=true,
+  service_role SELECT/INSERT=false, policies=0
+
+run 1 OK / run 2 OK
+执行后:
+  rls=true, anon/authenticated 无任何表权限,
+  service_role SELECT/INSERT=true, policies=0
+
+表不存在:
+  RAISE EXCEPTION: P0 无法执行：public.auth_otps 不存在...
+
+存在遗留策略:
+  RAISE EXCEPTION: P0 自检失败: 存在策略 leak（roles=anon）
+
+service_role 不存在:
+  RAISE EXCEPTION: 角色 service_role 不存在
+```
+
+### 3.6 volunteer_plans 死代码补丁测试
+
+```text
+git apply --check volunteer_plans_dead_code.diff        -> 通过
+应用后 RLS 文件 volunteer_plans 出现次数                -> 0
+再 git apply --check rls_single_source_fail_fast.diff   -> 通过
+两步顺序应用                                             -> 通过
+```
+

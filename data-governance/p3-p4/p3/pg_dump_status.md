@@ -154,12 +154,9 @@ P3_DUMP_DIR=/path/to/dumps OUT=/tmp/p3.sql \
 
 > 注意迁移顺序：补表迁移必须排在 RLS 迁移**之前**（建议时间戳 `20261214000000`），否则新环境会被 fail-fast 前置检查直接拦下。已有库不会自动重跑 RLS 迁移，补表后需手工再执行一次 `20261215000000_rls_single_source.sql`（该文件本身幂等）。
 
-## 6. 需要架构师先决策的两点
+## 6. 决策结果（2026-12-16 架构师拍板）
 
-1. **`auth_otps` 是否继续保留？**
-   前端注册已改用 Supabase Auth 的 `signInWithOtp` / `verifyOtp`（`src/store/authStore.ts:253/314`），`supabase/functions/send-otp` 是第二套自建 OTP（SendGrid + 自建表），开发审计建议只保留一套。若决定退役，则 P3 不应"补建表"，而应：删除空文件 `auth_otps_table_setup.sql`、归档 Edge Function、对线上表做只读/删除处置（先确认无调用）。若决定保留，再走本目录的导出与迁移流程。
+1. **`auth_otps` 保留并立即锁死**：已新增 `supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql`（RLS + 收回 anon/authenticated + 只授 service_role + 自检）。全仓唯一直接访问点是 `supabase/functions/send-otp/index.ts:30`（service_role insert）。
+2. **`volunteer_plans` 删除，不建表**：全仓无运行时读写，仅 `src/lib/supabase.ts:29` 死常量与一次性运维脚本；删除补丁见 `volunteer_plans_dead_code.diff`，引用清单见 `volunteer_plans_audit.md`。
 
-2. **`volunteer_plans` 是否应该存在？**
-   当前没有任何读写方，属于死代码。若短期不做"志愿方案云端保存"功能，建议从 RLS 目标表清单移除该表、删除 `TABLES.VOLUNTEER_PLANS`，而不是新建一张空表；若要做该功能，再先设计表结构并纳入 p3 生成流程。
-
-在这两点拍板前，本目录的 P3 迁移保持"可生成但未生成"的状态是安全的。
+因此本文件的 P3 生成器/模板只需保留 `auth_otps`；恢复使用前先删掉模板与脚本里的 `volunteer_plans` 段（当前按要求暂收起，未改动）。
