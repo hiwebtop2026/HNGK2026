@@ -18,6 +18,7 @@ import {
   type RateWindow,
 } from './config.ts';
 import type { FetchLike } from './http.ts';
+import { sha256Hex } from './http.ts';
 
 export class RateLimitStorageError extends Error {
   constructor(message: string) {
@@ -36,6 +37,53 @@ export interface Bucket {
   readonly scope: BucketScope;
   /** sha256 摘要（64 位十六进制） */
   readonly hash: string;
+}
+
+/**
+ * 限频桶键的 domain separation 前缀。
+ *
+ * 三个维度的哈希输入必须各自带 scope 前缀，否则「同一个字面量分别作为昵称与 IP」
+ * 会算出相同摘要，让两类配额互相污染（例如把昵称写成某个 IP 字面量即可复用 IP 桶的
+ * 计数、或反之绕过窗口）。
+ */
+export const BUCKET_HASH_PREFIX: Record<BucketScope, string> = {
+  'nl:np': 'nl:np|',
+  'nl:n': 'nl:n|',
+  'nl:ip': 'nl:ip|',
+};
+
+export interface LoginBuckets {
+  /** 三个维度的桶（顺序：昵称+IP、昵称、IP） */
+  readonly buckets: readonly Bucket[];
+  /** sha256('nl:n|<nickname>')，同时用于日志 nickname_hash */
+  readonly nicknameHash: string;
+  /** sha256('nl:ip|<ip>')，同时用于日志 ip_hash 与成功计数 */
+  readonly ipHash: string;
+}
+
+/**
+ * 构造本次请求的三个限频桶。
+ * 哈希输入：
+ *   nl:np -> `nl:np|<nickname>|<ip>`
+ *   nl:n  -> `nl:n|<nickname>`
+ *   nl:ip -> `nl:ip|<ip>`
+ */
+export async function buildLoginBuckets(nickname: string, ip: string): Promise<LoginBuckets> {
+  const [pairHash, nicknameHash, ipHash] = await Promise.all([
+    sha256Hex(`${BUCKET_HASH_PREFIX['nl:np']}${nickname}|${ip}`),
+    sha256Hex(`${BUCKET_HASH_PREFIX['nl:n']}${nickname}`),
+    sha256Hex(`${BUCKET_HASH_PREFIX['nl:ip']}${ip}`),
+  ]);
+
+  return {
+    buckets: [
+      { scope: 'nl:np', hash: pairHash },
+      { scope: 'nl:n', hash: nicknameHash },
+      { scope: 'nl:ip', hash: ipHash },
+    ],
+    nicknameHash,
+    ipHash,
+  };
 }
 
 export interface RateLimitHit {

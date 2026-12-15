@@ -36,7 +36,6 @@ import {
   preflightResponse,
   resolveClientIp,
   safeUuid,
-  sha256Hex,
   shortHash,
   sleep as defaultSleep,
   type FetchLike,
@@ -44,11 +43,11 @@ import {
   type ResponseContext,
 } from './http.ts';
 import {
+  buildLoginBuckets,
   checkLoginRateLimit,
   maybePruneAttempts,
   RateLimitStorageError,
   recordLoginAttempt,
-  type Bucket,
   type StorageSettings,
 } from './rateLimit.ts';
 
@@ -279,27 +278,18 @@ export function createHandler(deps: HandlerDeps = {}) {
 
     const clientIp = resolveClientIp(req.headers, env);
 
-    let nicknameHashFull: string;
-    let ipHashFull: string;
-    let pairHashFull: string;
+    let loginBuckets: Awaited<ReturnType<typeof buildLoginBuckets>>;
     try {
-      [nicknameHashFull, ipHashFull, pairHashFull] = await Promise.all([
-        sha256Hex(payload.nickname),
-        sha256Hex(clientIp.ip),
-        sha256Hex(`${payload.nickname}|${clientIp.ip}`),
-      ]);
+      loginBuckets = await buildLoginBuckets(payload.nickname, clientIp.ip);
     } catch {
       return reject('INTERNAL', INTERNAL_MESSAGE, 500, 'internal', undefined, null);
     }
 
-    const nicknameHash = shortHash(nicknameHashFull);
-    const ipHash = shortHash(ipHashFull);
+    // 日志哈希直接复用带 scope 前缀的桶键摘要，避免跨维度同值
+    const nicknameHash = shortHash(loginBuckets.nicknameHash);
+    const ipHash = shortHash(loginBuckets.ipHash);
 
-    const buckets: readonly Bucket[] = [
-      { scope: 'nl:np', hash: pairHashFull },
-      { scope: 'nl:n', hash: nicknameHashFull },
-      { scope: 'nl:ip', hash: ipHashFull },
-    ];
+    const buckets = loginBuckets.buckets;
     const storage: StorageSettings = {
       supabaseUrl: settings.supabaseUrl,
       serviceRoleKey: settings.serviceRoleKey,
@@ -395,7 +385,7 @@ export function createHandler(deps: HandlerDeps = {}) {
 
     // 成功只写 IP 桶，避免正常用户反复登录被锁；写入失败不阻断登录
     try {
-      await recordLoginAttempt(storage, [{ scope: 'nl:ip', hash: ipHashFull }], 'ok', fetchImpl, wallNow());
+      await recordLoginAttempt(storage, [{ scope: 'nl:ip', hash: loginBuckets.ipHash }], 'ok', fetchImpl, wallNow());
     } catch {
       // 见契约 §1.7：成功路径的计数是可用性优先，失败只影响风控粒度
     }
