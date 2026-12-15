@@ -1,0 +1,111 @@
+# EF 验收 3 项（合并前，由你在线上执行）
+
+前置：函数已部署、启动日志三行齐全（`BOOT` / `SERVE_REGISTERED` / `MODULE_END`），
+`GET /functions/v1/nickname-login` 毫秒级 200 `{"status":"ok","build":"v3-diagnostics"}`。
+占位符：`<PROJECT_REF>`、`<ANON_KEY>`。`<ANON_KEY>` 是公开凭据，可放在命令行；
+**不要**把 `service_role` 放进浏览器或贴到任何地方。
+
+---
+
+## 1. 连续失败 5 次后触发 429
+
+```bash
+for i in $(seq 1 6); do
+  curl -s -o /dev/null -w "%{http_code} " \
+    -X POST "https://<PROJECT_REF>.supabase.co/functions/v1/nickname-login" \
+    -H 'content-type: application/json' \
+    -d '{"nickname":"acceptance_nosuch_01","password":"WrongPass1"}'
+done; echo
+```
+
+**预期**：`401 401 401 401 401 429`
+
+再看一次带 header 的 429（第 7 次）：
+
+```bash
+curl -i -X POST "https://<PROJECT_REF>.supabase.co/functions/v1/nickname-login" \
+  -H 'content-type: application/json' -H 'origin: https://hiwebtop2026.github.io' \
+  -d '{"nickname":"acceptance_nosuch_01","password":"WrongPass1"}'
+```
+
+**预期**：
+
+```
+HTTP/2 429
+retry-after: <整数秒>
+access-control-allow-origin: https://hiwebtop2026.github.io
+cache-control: no-store
+
+{"success":false,"code":"RATE_LIMITED","error":"尝试过于频繁，请稍后再试"}
+```
+
+判定要点：
+- 必须出现 `429` + `code=RATE_LIMITED` + `Retry-After`；
+- 429 分支**不受**固定延迟 floor 影响（应当很快返回）；
+- 若 6 次全是 401：说明换了昵称/IP 命中不同桶——保持同一昵称、同一出口 IP 再试；
+  仍不触发就记下时间点，用同一 IP 连续 20 次复测并反馈结果。
+
+---
+
+## 2. OPTIONS 预检（CORS）
+
+```bash
+curl -i -X OPTIONS "https://<PROJECT_REF>.supabase.co/functions/v1/nickname-login" \
+  -H 'origin: https://hiwebtop2026.github.io' \
+  -H 'access-control-request-method: POST' \
+  -H 'access-control-request-headers: content-type,apikey'
+```
+
+**预期**：
+
+```
+HTTP/2 204
+access-control-allow-origin: https://hiwebtop2026.github.io
+access-control-allow-methods: POST, OPTIONS
+access-control-allow-headers: authorization, x-client-info, apikey, content-type
+access-control-max-age: 600
+vary: Origin
+```
+
+响应体为空。
+
+负向（非白名单来源必须被拒）：
+
+```bash
+curl -i -X OPTIONS "https://<PROJECT_REF>.supabase.co/functions/v1/nickname-login" \
+  -H 'origin: https://evil.example' -H 'access-control-request-method: POST'
+```
+
+**预期**：`403`，且**没有** `access-control-allow-origin` 头。
+
+---
+
+## 3. `send-otp` 仍被网关挡（401）
+
+```bash
+curl -i -X POST "https://<PROJECT_REF>.supabase.co/functions/v1/send-otp" \
+  -H 'apikey: <ANON_KEY>' \
+  -H 'content-type: application/json' \
+  -d '{}'
+```
+
+**预期**：`401`，body 为网关文案（`{"message":"Missing authorization header"}` 或
+`{"message":"Invalid JWT"}`），**不是**函数业务错误码（`INTERNAL` / `INVALID_BODY` 等）。
+
+判定要点：
+- 该 401 必须是**网关**给的（说明 `send-otp` 的 `verify_jwt` 仍为 `true`）；
+- 对照：`nickname-login` 无 `Authorization` 时应返回业务码（`401 AUTH_FAILED` / `400`），
+  这正是 `verify_jwt=false` 的差异证据；
+- Dashboard 里 `send-otp` 的 **Enforce JWT verification 必须保持开启**。
+
+---
+
+## 留证与回报
+
+三项都通过后，请回传：
+1. 第 1 项的状态码序列（`401×5 + 429`）与一条完整 429 响应头；
+2. 第 2 项两条响应头（白名单 204 / 非白名单 403）；
+3. 第 3 项 `send-otp` 的 401 与 `nickname-login` 的业务码对照；
+4. 三项各自的服务器时间戳（便于对齐日志 `request_id`）。
+
+三项全绿后我再按你的指示处理合并；在此之前 PR #11 保持 open，不合并、不部署。
