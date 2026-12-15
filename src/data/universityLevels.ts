@@ -15,6 +15,8 @@
  * - https://www.csc.edu.cn/article/3807
  */
 
+import { normalizeSchoolName } from '../lib/schoolName';
+
 // 985工程高校（39所，官方正版名单）
 const UNIVERSITY_985: ReadonlySet<string> = new Set([
   // 北京（8所）
@@ -159,13 +161,11 @@ const ALL_DOUBLE_FIRST = new Set([...ALL_211, ...UNIVERSITY_DOUBLE_FIRST_NEW]);
 /**
  * 从院校名称中提取基础名称（去除括号后缀）
  * 例如："清华大学(03)" -> "清华大学"，"中国地质大学(武汉)(03)" -> "中国地质大学(武汉)"
+ *
+ * 归一规则已收敛到 src/lib/schoolName.ts，此处只保留原有函数名供内部调用。
  */
 function extractBaseName(schoolName: string): string {
-  // 先去除纯数字括号后缀，如 (01)、(02)、(80)
-  let name = schoolName.replace(/\(\d+\)/g, '').replace(/（\d+）/g, '');
-  // 去除首尾空格
-  name = name.trim();
-  return name;
+  return normalizeSchoolName(schoolName);
 }
 
 /**

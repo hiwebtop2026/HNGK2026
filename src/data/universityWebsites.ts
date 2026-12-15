@@ -1,3 +1,5 @@
+import { normalizeSchoolName } from '../lib/schoolName';
+
 export const UNIVERSITY_WEBSITES: Record<string, string> = {
   '清华大学': 'https://www.tsinghua.edu.cn',
   '北京大学': 'https://www.pku.edu.cn',
@@ -192,7 +194,7 @@ export const UNIVERSITY_WEBSITES: Record<string, string> = {
 };
 
 export function getUniversityWebsite(schoolName: string): string | null {
-  const cleanedName = schoolName.replace(/\(\d+\)/g, '').replace(/（\d+）/g, '').trim();
+  const cleanedName = normalizeSchoolName(schoolName);
   
   if (UNIVERSITY_WEBSITES[cleanedName]) {
     return UNIVERSITY_WEBSITES[cleanedName];

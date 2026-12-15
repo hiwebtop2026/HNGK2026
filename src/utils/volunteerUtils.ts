@@ -10,12 +10,12 @@ import { ADMISSION_YEARS, REFERENCE_YEAR, SCORE_DISTRIBUTION_YEARS, resolveDistr
 import { getBatchLine } from '../config/batchLines';
 import { scoreDistributionService, type ScoreDistribution } from '../services/scoreDistributionService';
 import { getUniversityWebsite } from '../data/universityWebsites';
+import { normalizeSchoolName as extractSchoolNameKey } from '../lib/schoolName';
 export type { SchoolScore, MajorRecommendation };
 
-export function extractSchoolNameKey(schoolName: string): string {
-  const cleaned = schoolName.replace(/\(\d+\)/g, '').replace(/（\d+）/g, '').trim();
-  return cleaned;
-}
+// 院校名归一实现已收敛到 src/lib/schoolName.ts；此处保留同名导出，
+// 保证 HomePage.tsx 等既有调用方（import { extractSchoolNameKey }）无需改动。
+export { extractSchoolNameKey };
 
 /**
  * 提取专业组序号，用于把专业分数精确挂到对应的“院校专业组”。
