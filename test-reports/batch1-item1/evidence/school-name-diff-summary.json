@@ -1,0 +1,15 @@
+{
+  "base": "f29ad05",
+  "head": "1d9e2ac",
+  "universeTotal": 4254,
+  "schoolDataSubset": 3238,
+  "diff": {
+    "key": 0,
+    "level": 0,
+    "nature": 0,
+    "website": 0
+  },
+  "aliasMismatch": 0,
+  "exportMismatch": 0,
+  "schoolDataSubsetDiff": 0
+}

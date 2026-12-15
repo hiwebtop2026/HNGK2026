@@ -1,0 +1,130 @@
+{
+  "tag": "new2",
+  "base": "http://127.0.0.1:5180/HNGK2026/",
+  "browser": "Google Chrome 157.0.8103.38 (Playwright, headless)",
+  "steps": {
+    "home": {
+      "region": "海南",
+      "uploadCardBefore": "投档分数线数据 | 支持 Excel 文件上传 | 海南暂无数据 | 请上传Excel文件导入该地区投档分数线数据",
+      "count700": 4788,
+      "countBlock": "符合条件 | 4788 | 个院校专业组",
+      "subjectHint": "选科组合已完成"
+    },
+    "injected": {
+      "isAuth": true,
+      "schoolDataLen": 5262
+    },
+    "genDisabled": false,
+    "result": {
+      "hash": "#/result",
+      "error": "",
+      "dom": {
+        "counts": {
+          "冲志愿": "8",
+          "稳志愿": "15",
+          "保志愿": "7"
+        },
+        "rows": [
+          {
+            "name": "华东师范大学(05)",
+            "code": "HL71105",
+            "tier": "冲",
+            "level": "985",
+            "nature": "公办",
+            "website": "https://www.ecnu.edu.cn",
+            "probability": "14"
+          },
+          {
+            "name": "山东大学(03)",
+            "code": "HL139503",
+            "tier": "冲",
+            "level": "985",
+            "nature": "公办",
+            "website": "https://www.sdu.edu.cn",
+            "probability": "16"
+          },
+          {
+            "name": "吉林大学(81)",
+            "code": "HL55181",
+            "tier": "冲",
+            "level": "985",
+            "nature": "公办",
+            "website": "https://www.jlu.edu.cn",
+            "probability": "20"
+          }
+        ]
+      },
+      "store": {
+        "total": 30,
+        "tiers": {
+          "冲": 8,
+          "稳": 15,
+          "保": 7
+        },
+        "distinctSchools": 30,
+        "maxGroupsPerSchool": 1,
+        "first3": [
+          {
+            "name": "华东师范大学(05)",
+            "code": "HL71105",
+            "tier": "冲",
+            "level": "985",
+            "nature": "公办",
+            "website": "https://www.ecnu.edu.cn",
+            "probability": 14
+          },
+          {
+            "name": "山东大学(03)",
+            "code": "HL139503",
+            "tier": "冲",
+            "level": "985",
+            "nature": "公办",
+            "website": "https://www.sdu.edu.cn",
+            "probability": 16
+          },
+          {
+            "name": "吉林大学(81)",
+            "code": "HL55181",
+            "tier": "冲",
+            "level": "985",
+            "nature": "公办",
+            "website": "https://www.jlu.edu.cn",
+            "probability": 20
+          }
+        ]
+      }
+    },
+    "excel": {
+      "file": "/tmp/smoke-import-2025.xlsx",
+      "cardAfter": "投档分数线数据 | 支持 Excel 文件上传 | smoke-import-2025.xlsx | 数据已加载完成",
+      "countAfter": 1,
+      "error": ""
+    },
+    "tianjin": {
+      "region": "天津",
+      "count": 4,
+      "genDisabled": true,
+      "uploadCard": "投档分数线数据 | 支持 Excel 文件上传 | 天津暂无数据 | 请上传Excel文件导入该地区投档分数线数据",
+      "errorBeforeClick": "",
+      "storeInfo": {
+        "schoolDataLen": 0,
+        "baseScore": null,
+        "rowsWithTianjinRegion": 0,
+        "rowsWithTianjinProvince": 4
+      },
+      "afterClick": {
+        "clicked": false,
+        "reason": "按钮 disabled，Playwright 点击超时"
+      }
+    },
+    "backToHainan": {
+      "region": "海南",
+      "count": 5262
+    }
+  },
+  "consoleErrors": [
+    "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element.",
+    "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element.",
+    "The Content Security Policy directive 'frame-ancestors' is ignored when delivered via a <meta> element."
+  ]
+}
