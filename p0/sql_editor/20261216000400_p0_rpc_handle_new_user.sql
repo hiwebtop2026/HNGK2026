@@ -18,6 +18,10 @@ BEGIN;
 -- 目标：收回 anon / authenticated / PUBLIC 对该触发器函数的 EXECUTE，
 --       **不动触发器本身**（不 DROP、不重建、不改 tgfoid），也不改函数体。
 --
+-- 权限顺序（架构师口径）：先 REVOKE ALL FROM PUBLIC, anon, authenticated，
+--       再按需 GRANT EXECUTE TO service_role；**不给 authenticated 任何授权**。
+--       自检断言会校验这一点（authenticated 显式与有效均必须为 false）。
+--
 -- 执行方式：Supabase CLI（supabase db push）。本文件不含 BEGIN / COMMIT。
 --           Dashboard 版：p0/sql_editor/20261216000400_p0_rpc_handle_new_user.sql
 --
@@ -57,21 +61,34 @@ BEGIN;
 -- ============================================================
 
 -- ------------------------------------------------------------
--- 1. 执行前快照（只读）：函数 + 触发器挂载位置
+-- 0. 执行前快照（临时表，供第 3 节证明"只改了 ACL"）
 -- ------------------------------------------------------------
+DROP TABLE IF EXISTS pg_temp._p0_snap_handle_new_user;
+CREATE TEMP TABLE _p0_snap_handle_new_user AS
+SELECT
+  p.oid,
+  p.prosecdef,
+  p.proconfig,
+  p.prosrc,
+  CASE WHEN p.prokind = 'f' THEN pg_get_functiondef(p.oid) END AS functiondef,
+  COALESCE((
+    SELECT string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; ')
+    FROM pg_trigger t
+    WHERE t.tgfoid = p.oid
+  ), '(未挂任何表触发器)') AS table_trigger_refs
+FROM pg_proc p
+WHERE p.oid = COALESCE(to_regprocedure('public.handle_new_user()'), 0);
+
 SELECT
   p.proname                                        AS function_name,
   pg_get_function_result(p.oid)                    AS result_type,
   pg_get_userbyid(p.proowner)                      AS owner,
   p.prosecdef                                      AS security_definer,
+  COALESCE(array_to_string(p.proconfig, ', '), '(未设置)') AS proconfig,
   COALESCE(p.proacl::text, '(NULL → 默认 ACL：PUBLIC 可执行)') AS acl,
-  COALESCE((
-    SELECT string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; ')
-    FROM pg_trigger t
-    WHERE t.tgfoid = p.oid
-  ), '(未挂任何表触发器)')                          AS table_trigger_refs
-FROM pg_proc p
-WHERE p.oid = COALESCE(to_regprocedure('public.handle_new_user()'), 0);
+  s.table_trigger_refs
+FROM _p0_snap_handle_new_user s
+JOIN pg_proc p ON p.oid = s.oid;
 
 -- ------------------------------------------------------------
 -- 2. 判定 + 收权（同一事务内比对触发器挂载清单，证明触发器未被改动）
@@ -118,18 +135,26 @@ BEGIN
       v_target, v_trig_before;
   END IF;
 
-  EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', v_target);
+  -- 2.1 必做：先收回 PUBLIC 与两个 API 角色（函数只有 EXECUTE 一种权限，REVOKE ALL 更彻底）
+  EXECUTE format('REVOKE ALL PRIVILEGES ON FUNCTION %s FROM PUBLIC', v_target);
 
   IF to_regrole('anon') IS NOT NULL THEN
-    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM %I', v_target, 'anon');
+    EXECUTE format('REVOKE ALL PRIVILEGES ON FUNCTION %s FROM %I', v_target, 'anon');
   ELSE
     RAISE NOTICE '[skip] 角色 anon 不存在，跳过';
   END IF;
 
   IF to_regrole('authenticated') IS NOT NULL THEN
-    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM %I', v_target, 'authenticated');
+    EXECUTE format('REVOKE ALL PRIVILEGES ON FUNCTION %s FROM %I', v_target, 'authenticated');
   ELSE
     RAISE NOTICE '[skip] 角色 authenticated 不存在，跳过';
+  END IF;
+
+  -- 2.2 按需：保留服务端执行能力（幂等；**不授予 authenticated**）
+  IF to_regrole('service_role') IS NOT NULL THEN
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', v_target, 'service_role');
+  ELSE
+    RAISE NOTICE '[skip] 角色 service_role 不存在，跳过 GRANT';
   END IF;
 
   -- 收权后再次读取触发器挂载清单：必须与收权前完全一致
@@ -143,7 +168,7 @@ BEGIN
       v_trig_before, v_trig_after;
   END IF;
 
-  RAISE NOTICE '[ok] 已收回 PUBLIC / anon / authenticated 的 EXECUTE；触发器 % 保持原样', v_trig_after;
+  RAISE NOTICE '[ok] 已收回 PUBLIC / anon / authenticated 的 EXECUTE，并保留 service_role；触发器 % 保持原样', v_trig_after;
 END $$;
 
 -- ------------------------------------------------------------
@@ -158,6 +183,7 @@ DECLARE
   v_auth_acl  boolean;
   v_anon_eff  boolean;
   v_auth_eff  boolean;
+  v_svc_eff   boolean;
   v_owner_eff boolean;
   v_trig      text;
   v_issues    text[] := ARRAY[]::text[];
@@ -183,20 +209,44 @@ BEGIN
                       THEN has_function_privilege('anon', v_oid, 'EXECUTE') ELSE false END;
   v_auth_eff  := CASE WHEN to_regrole('authenticated') IS NOT NULL
                       THEN has_function_privilege('authenticated', v_oid, 'EXECUTE') ELSE false END;
+  v_svc_eff   := CASE WHEN to_regrole('service_role') IS NOT NULL
+                      THEN has_function_privilege('service_role', v_oid, 'EXECUTE') ELSE true END;
   v_owner_eff := has_function_privilege(v_owner, v_oid, 'EXECUTE');
 
-  SELECT COALESCE(string_agg(format('%s ON %s', t.tgname, t.tgrelid::regclass), '; '), '(未挂任何表触发器)')
+  SELECT COALESCE(string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; '),
+                  '(未挂任何表触发器)')
     INTO v_trig
     FROM pg_trigger t
    WHERE t.tgfoid = v_oid;
 
+  -- 3.1 权限断言（口径：不给 authenticated，保留 service_role 与 owner）
   IF v_public THEN    v_issues := v_issues || 'PUBLIC 仍显式持有 EXECUTE'::text; END IF;
   IF v_anon_acl THEN  v_issues := v_issues || 'anon 仍显式持有 EXECUTE'::text; END IF;
-  IF v_auth_acl THEN  v_issues := v_issues || 'authenticated 仍显式持有 EXECUTE'::text; END IF;
+  IF v_auth_acl THEN  v_issues := v_issues || 'authenticated 仍显式持有 EXECUTE（口径要求不给 authenticated）'::text; END IF;
   IF v_anon_eff THEN  v_issues := v_issues || 'anon 仍可有效执行'::text; END IF;
-  IF v_auth_eff THEN  v_issues := v_issues || 'authenticated 仍可有效执行'::text; END IF;
+  IF v_auth_eff THEN  v_issues := v_issues || 'authenticated 仍可有效执行（口径要求不给 authenticated）'::text; END IF;
+  IF NOT v_svc_eff THEN
+    v_issues := v_issues || 'service_role 失去 EXECUTE（与"保留 service_role"口径不符）'::text;
+  END IF;
   IF NOT v_owner_eff THEN
     v_issues := v_issues || 'owner 失去 EXECUTE（注册触发器会失效，必须修复）'::text;
+  END IF;
+
+  -- 3.2 "只改 ACL" 断言：函数体 / prosecdef / proconfig / 触发器挂载必须与执行前一致
+  IF (SELECT functiondef FROM _p0_snap_handle_new_user WHERE oid = v_oid)
+       IS DISTINCT FROM pg_get_functiondef(v_oid) THEN
+    v_issues := v_issues || '函数定义被改动（本迁移不应改函数体）'::text;
+  END IF;
+  IF (SELECT prosecdef FROM _p0_snap_handle_new_user WHERE oid = v_oid)
+       IS DISTINCT FROM (SELECT prosecdef FROM pg_proc WHERE oid = v_oid) THEN
+    v_issues := v_issues || 'prosecdef 被改动'::text;
+  END IF;
+  IF (SELECT proconfig FROM _p0_snap_handle_new_user WHERE oid = v_oid)
+       IS DISTINCT FROM (SELECT proconfig FROM pg_proc WHERE oid = v_oid) THEN
+    v_issues := v_issues || 'proconfig 被改动（本迁移应原样保留）'::text;
+  END IF;
+  IF (SELECT table_trigger_refs FROM _p0_snap_handle_new_user WHERE oid = v_oid) IS DISTINCT FROM v_trig THEN
+    v_issues := v_issues || '表触发器挂载被改动'::text;
   END IF;
 
   IF array_length(v_issues, 1) > 0 THEN
@@ -204,7 +254,7 @@ BEGIN
       array_length(v_issues, 1), array_to_string(v_issues, ' | ');
   END IF;
 
-  RAISE NOTICE '[verify][pass] public.handle_new_user()：anon/authenticated/PUBLIC 已不可执行，owner % 保留，触发器 % 未改动',
+  RAISE NOTICE '[verify][pass] public.handle_new_user()：anon/authenticated/PUBLIC 已不可执行，service_role 与 owner % 保留，函数体与触发器 % 均未改动',
     v_owner, v_trig;
 
   IF v_trig = '(未挂任何表触发器)' THEN
@@ -220,19 +270,25 @@ SELECT
   pg_get_function_result(p.oid)                    AS result_type,
   pg_get_userbyid(p.proowner)                      AS owner,
   p.prosecdef                                      AS security_definer,
+  COALESCE(array_to_string(p.proconfig, ', '), '(未设置)') AS proconfig,
   COALESCE(p.proacl::text, '(NULL)')               AS acl,
   CASE WHEN to_regrole('anon') IS NOT NULL
        THEN has_function_privilege('anon', p.oid, 'EXECUTE') END          AS anon_can_execute,
   CASE WHEN to_regrole('authenticated') IS NOT NULL
        THEN has_function_privilege('authenticated', p.oid, 'EXECUTE') END AS authenticated_can_execute,
+  CASE WHEN to_regrole('service_role') IS NOT NULL
+       THEN has_function_privilege('service_role', p.oid, 'EXECUTE') END  AS service_role_can_execute,
   has_function_privilege(pg_get_userbyid(p.proowner), p.oid, 'EXECUTE')   AS owner_can_execute,
+  (SELECT table_trigger_refs FROM _p0_snap_handle_new_user WHERE oid = p.oid) AS table_trigger_refs_before,
   COALESCE((
     SELECT string_agg(format('%s ON %s [enabled=%s]', t.tgname, t.tgrelid::regclass, t.tgenabled), '; ')
     FROM pg_trigger t
     WHERE t.tgfoid = p.oid
-  ), '(未挂任何表触发器)')                          AS table_trigger_refs
+  ), '(未挂任何表触发器)')                          AS table_trigger_refs_after
 FROM pg_proc p
 WHERE p.oid = COALESCE(to_regprocedure('public.handle_new_user()'), 0);
+
+DROP TABLE IF EXISTS pg_temp._p0_snap_handle_new_user;
 -- >>> SQL_EDITOR_ONLY_BEGIN
 COMMIT;
 -- <<< SQL_EDITOR_ONLY_END

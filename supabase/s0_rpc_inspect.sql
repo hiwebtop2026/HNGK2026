@@ -13,9 +13,11 @@
 -- 用法：Dashboard → SQL Editor 整段粘贴执行，输出单个结果集，按函数名排序。
 --
 -- 配套迁移（本文件只诊断，不修复）：
---   supabase/migrations/20261216000300_p0_rpc_rls_auto_enable.sql
+--   supabase/migrations/20261216000300_p0_rpc_rls_auto_enable.sql（先收权、不 DROP）
 --   supabase/migrations/20261216000400_p0_rpc_handle_new_user.sql
---   supabase/migrations/20261216000500_p0_rpc_get_email_by_nickname.sql（草案，暂缓执行）
+--   get_email_by_nickname 本轮不产生迁移，属例外项：p0/rpc_exceptions.md
+--     （暂缓草案：p0/deferred/20261216000500_p0_rpc_get_email_by_nickname.sql）
+--   全 schema 扩展扫描见：supabase/s0_rpc_inspect_all_schemas.sql
 --
 -- 关键列读法：
 --   acl_*_explicit    —— ACL 中"显式"授予该角色的 EXECUTE（不含 PUBLIC 继承）
