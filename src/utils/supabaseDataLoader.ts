@@ -114,6 +114,8 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
         unknownBatchCounts.set(batchLabel, (unknownBatchCounts.get(batchLabel) ?? 0) + 1);
         continue;
       }
+      // 防御未来 alias 扩展出非本科普通批的 canonical 值：批次过滤仍以本口径为准
+      if (canonicalBatchType !== CANONICAL_BATCH_TYPE) continue;
       
       const schoolKey = extractSchoolNameKey(score.school_name);
       const groupNumber = score.group_number
@@ -168,26 +170,30 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
     `归一为「${CANONICAL_BATCH_TYPE}」后专业组数：${result.size}`
   );
 
+  // 告警每次 load 汇总为一条，不逐条/逐行打印
+  const batchWarnings: string[] = [];
   if (unknownBatchCount > 0) {
-    console.warn(
-      `[batch_type][${ADMISSION_SCORES_TABLE}] ${province} 有 ${unknownBatchCount} 条记录的批次不在已知口径内` +
-      `（已知：本科批 / ${CANONICAL_BATCH_TYPE}），原始批次计数：${formatCountSummary(unknownBatchCounts)}，已忽略`
+    batchWarnings.push(
+      `有 ${unknownBatchCount} 条记录的批次不在已知口径内（已知：本科批 / ${CANONICAL_BATCH_TYPE}），` +
+      `原始批次计数：${formatCountSummary(unknownBatchCounts)}，已忽略`
     );
   }
 
   if (result.size === 0) {
     if (batchCounts.size === 0) {
       // 真无数据：与批次口径异常区分开，避免误导排查方向
-      console.warn(
-        `[batch_type][${ADMISSION_SCORES_TABLE}] ${province} 未取到任何投档记录（真无数据），需先完成数据导入`
-      );
+      batchWarnings.push('未取到任何投档记录（真无数据），需先完成数据导入');
     } else {
       // 明确告警，避免“整批被过滤”被当成“库里没数据”而静默回退静态数据
-      console.warn(
-        `[batch_type][${ADMISSION_SCORES_TABLE}] ${province} 批次口径异常：原始记录存在，但归一为「${CANONICAL_BATCH_TYPE}」后无可用的投档记录，` +
+      batchWarnings.push(
+        `批次口径异常：原始记录存在，但归一为「${CANONICAL_BATCH_TYPE}」后无可用的投档记录，` +
         `原始批次计数：${batchDistribution}。请检查数据导入的 batch_type 口径，勿直接当作无数据处理`
       );
     }
+  }
+
+  if (batchWarnings.length > 0) {
+    console.warn(`[batch_type][${ADMISSION_SCORES_TABLE}] ${province} ${batchWarnings.join('；')}`);
   }
 
   if (import.meta.env.DEV) console.log(`[DEBUG] admission_scores聚合后专业组数: ${result.size}`);

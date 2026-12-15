@@ -150,6 +150,7 @@ describe('loadSchoolDataFromSupabase', () => {
     const result = await loadSchoolDataFromSupabase('海南');
 
     expect(result).toHaveLength(2);
+    expect(console.warn).toHaveBeenCalledTimes(1);
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringMatching(/admission_scores.*3 条记录的批次不在已知口径内.*原始批次计数：本科提前批=3/)
     );
@@ -167,11 +168,26 @@ describe('loadSchoolDataFromSupabase', () => {
     const result = await loadSchoolDataFromSupabase('海南');
 
     expect(result).toHaveLength(0);
+    expect(console.warn).toHaveBeenCalledTimes(1);
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringMatching(/admission_scores.*批次口径异常.*原始批次计数：专科批=4/)
     );
     expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('真无数据'));
     expect(console.info).toHaveBeenCalledWith(expect.stringContaining('归一为「本科普通批」后专业组数：0'));
+  });
+
+  it('未知批次与归一后为 0 同时出现时，仍只汇总为一条告警', async () => {
+    h.getByProvinceAndYear.mockImplementation(async (_province: string, year: number) => [
+      makeRow(year, { batch_type: '本科提前批' }),
+    ]);
+
+    const result = await loadSchoolDataFromSupabase('海南');
+
+    expect(result).toHaveLength(0);
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/不在已知口径内.*；.*批次口径异常/)
+    );
   });
 
   it('确实没有任何记录时告警「真无数据」，不误报为批次口径异常', async () => {
@@ -180,6 +196,7 @@ describe('loadSchoolDataFromSupabase', () => {
     const result = await loadSchoolDataFromSupabase('海南');
 
     expect(result).toHaveLength(0);
+    expect(console.warn).toHaveBeenCalledTimes(1);
     expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/admission_scores.*真无数据/));
     expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('批次口径异常'));
   });
