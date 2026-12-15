@@ -80,23 +80,42 @@ curl -i -X OPTIONS "https://<PROJECT_REF>.supabase.co/functions/v1/nickname-logi
 
 ---
 
-## 3. `send-otp` 仍被网关挡（401）
+## 3. `send-otp` 未部署记为 `NOT_DEPLOYED`（404），**不要求 401**
+
+口径（2026-12-16 架构师定）：`send-otp` 当前是死代码、前端无调用点，
+**不为凑 401 去部署一个不用的函数**。线上返回 404 属正常，记为 `NOT_DEPLOYED`。
+「`verify_jwt = true`」这一事实以**配置**为证据，不以线上响应为证据：
 
 ```bash
+# 线上实测：期望 404（未部署），body 为 {"code":"NOT_FOUND", ...} 或网关 404 文案
 curl -i -X POST "https://<PROJECT_REF>.supabase.co/functions/v1/send-otp" \
   -H 'apikey: <ANON_KEY>' \
   -H 'content-type: application/json' \
   -d '{}'
+
+# 配置证据（在仓库根目录）：期望 verify_jwt = true，且 nickname-login 为 false
+sed -n '/\[functions.nickname-login\]/,/^$/p;/\[functions.send-otp\]/,/^$/p' supabase/config.toml
 ```
 
-**预期**：`401`，body 为网关文案（`{"message":"Missing authorization header"}` 或
-`{"message":"Invalid JWT"}`），**不是**函数业务错误码（`INTERNAL` / `INVALID_BODY` 等）。
-
 判定要点：
-- 该 401 必须是**网关**给的（说明 `send-otp` 的 `verify_jwt` 仍为 `true`）；
+- `404` / `NOT_DEPLOYED` **通过**，不视为缺陷；也不需要为此创建函数；
+- 证据链 = `supabase/config.toml` 里 `[functions.send-otp] verify_jwt = true`（未来若启用，
+  另开部署项，且在 Dashboard 保持 **Enforce JWT verification 开启**）；
 - 对照：`nickname-login` 无 `Authorization` 时应返回业务码（`401 AUTH_FAILED` / `400`），
-  这正是 `verify_jwt=false` 的差异证据；
-- Dashboard 里 `send-otp` 的 **Enforce JWT verification 必须保持开启**。
+  这正是 `verify_jwt=false` 与 `true` 的差异证据。
+
+---
+
+## 4. CORS 生产 Origin（已含，无需改代码）
+
+生产入口固定为 **`https://hiwebtop2026.github.io`**，已在 `ALLOWED_ORIGINS` 白名单内，
+用户实测已拿到 ACAO → **不需要改代码、不需要重新部署**。
+
+- 白名单值（Dashboard → Secrets）：`ALLOWED_ORIGINS=https://hiwebtop2026.github.io`
+  （本地开发可另加 `http://localhost:5173,http://127.0.0.1:5173`，以逗号分隔）；
+- **只有更换自定义域名时**才需要补 allowlist 并**重新部署**函数（Secrets 变更不会自动生效到已部署实例，
+  必须重部一次）；
+- 非白名单 Origin 必须 403 且无 ACAO（第 2 项的负向断言）。
 
 ---
 
@@ -105,7 +124,7 @@ curl -i -X POST "https://<PROJECT_REF>.supabase.co/functions/v1/send-otp" \
 三项都通过后，请回传：
 1. 第 1 项的状态码序列（`401×5 + 429`）与一条完整 429 响应头；
 2. 第 2 项两条响应头（白名单 204 / 非白名单 403）；
-3. 第 3 项 `send-otp` 的 401 与 `nickname-login` 的业务码对照；
+3. 第 3 项 `send-otp` 的 **404 `NOT_DEPLOYED`**，以及 `config.toml` 两段 `verify_jwt` 原文；
 4. 三项各自的服务器时间戳（便于对齐日志 `request_id`）。
 
 三项全绿后我再按你的指示处理合并；在此之前 PR #11 保持 open，不合并、不部署。
