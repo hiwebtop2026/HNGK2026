@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "prepare": "node scripts/setup-git-hooks.mjs",
     "check": "tsc -b --noEmit",
     "deploy": "gh-pages -d dist",
     "test": "vitest",

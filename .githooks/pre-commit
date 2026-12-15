@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# HNGK2026 本地提交门禁（pre-commit）
+#
+# 覆盖两类检查：
+#   1. P0 两份 SQL 的事务行漂移（仅当相关文件被暂存，且脚本已合入仓库时）
+#   2. 前端门禁：npm ci（node_modules 缺失时）/ test / build / lint
+#
+# 由 `npm ci`（prepare 脚本）自动启用 .githooks；紧急情况可用
+# `git commit --no-verify` 跳过，但合并前仍需在本地或 CI 补齐。
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+fail() {
+  echo "[pre-commit] ✗ $1" >&2
+  exit 1
+}
+
+# 1) P0 事务漂移检查：脚本按自身位置定位仓库根，必须在仓库内执行。
+DRIFT_SCRIPT="data-governance/p3-p4/p0/check_p0_tx_drift.sh"
+DRIFT_FILE_RE='^(supabase/migrations/20261216000200_p0_auth_otps_lockdown\.sql|data-governance/p3-p4/p0/sql_editor/20261216000200_p0_auth_otps_lockdown\.sql|data-governance/p3-p4/p0/check_p0_tx_drift\.sh)$'
+
+if [[ -f "$DRIFT_SCRIPT" ]]; then
+  if git diff --cached --name-only --diff-filter=ACM | grep -qE "$DRIFT_FILE_RE"; then
+    echo "[pre-commit] P0 事务漂移检查 ..."
+    bash "$DRIFT_SCRIPT" || fail "P0 两份 SQL 已漂移：请把改动同步到 CLI 版与 SQL Editor 版"
+  fi
+else
+  echo "[pre-commit] 跳过 P0 事务漂移检查：$DRIFT_SCRIPT 尚未合入"
+fi
+
+# 2) 前端门禁
+command -v node >/dev/null 2>&1 || fail "未找到 node，请先安装 Node.js 22"
+
+if [[ ! -d node_modules ]]; then
+  echo "[pre-commit] node_modules 缺失，执行 npm ci ..."
+  npm ci || fail "npm ci 失败"
+fi
+
+echo "[pre-commit] npm run test ..."
+npm run test -- --run || fail "单元测试失败"
+
+echo "[pre-commit] npm run build ..."
+npm run build || fail "构建失败"
+
+echo "[pre-commit] npm run lint ..."
+npm run lint || fail "lint 失败"
+
+echo "[pre-commit] ✓ 全部检查通过"

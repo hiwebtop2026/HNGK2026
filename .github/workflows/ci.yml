@@ -1,0 +1,45 @@
+name: CI
+
+# PR 合并门禁：pull_request 全量校验；main 上的 push 再校验一次，避免直接推送绕过。
+# 注意：pull_request 工作流取自默认分支，本文件合入 main 后才会对后续 PR 生效。
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: test / build / lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # 与 deploy.yml 一致使用 npm ci，保证依赖锁定。
+      # 不注入任何 secrets：未配置 VITE_SUPABASE_* 时应用回退本地静态数据模式。
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm run test -- --run
+
+      - name: Build
+        run: npm run build
+
+      - name: Lint
+        run: npm run lint
