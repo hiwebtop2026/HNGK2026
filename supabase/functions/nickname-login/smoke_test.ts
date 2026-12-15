@@ -8,7 +8,7 @@
 // 文件名刻意用 `_test.ts`，避免被 vitest 的 *.test.ts 收集。
 
 import { createHandler, type HandlerDeps } from './index.ts';
-import { sha256Hex } from './http.ts';
+import { sha256Hex, shortHash } from './http.ts';
 import type { FetchLike } from './http.ts';
 
 function assert(condition: boolean, message: string): void {
@@ -266,8 +266,8 @@ Deno.test('伪造 X-Forwarded-For 首值无效：取末项而非首值', async (
     .filter((call) => call.method === 'POST' && call.url.includes('/rest/v1/auth_login_attempts'))
     .flatMap((call) => JSON.parse(call.body ?? '[]') as Array<{ bucket_hash: string }>);
 
-  const forgedHash = await sha256Hex('1.2.3.4');
-  const trustedHash = await sha256Hex('203.0.113.9');
+  const forgedHash = await sha256Hex('nl:ip|1.2.3.4');
+  const trustedHash = await sha256Hex('nl:ip|203.0.113.9');
 
   assert(rows.length > 0, '应写入限频记录');
   assert(rows.every((row) => row.bucket_hash !== forgedHash), '不得采信 XFF 首值');
@@ -286,10 +286,43 @@ Deno.test('平台可信头优先于 X-Forwarded-For', async () => {
     .filter((call) => call.method === 'POST' && call.url.includes('/rest/v1/auth_login_attempts'))
     .flatMap((call) => JSON.parse(call.body ?? '[]') as Array<{ bucket_hash: string }>);
 
-  const expected = await sha256Hex('192.0.2.10');
-  const xffFirst = await sha256Hex('1.2.3.4');
+  const expected = await sha256Hex('nl:ip|192.0.2.10');
+  const xffFirst = await sha256Hex('nl:ip|1.2.3.4');
   assert(rows.some((row) => row.bucket_hash === expected), 'cf-connecting-ip 优先');
   assert(rows.every((row) => row.bucket_hash !== xffFirst), '忽略 XFF 首值');
+});
+
+Deno.test('限频桶 domain separation：同一字面量当昵称与当 IP 时桶哈希必须不同', async () => {
+  // 昵称与 IP 都取同一个字面量 203.0.113.9（长度合法、无控制字符）
+  const harness = createHarness({ email: null });
+  await harness.handler(loginRequest({ nickname: '203.0.113.9', password: 'Passw0rd' }, {
+    'cf-connecting-ip': '203.0.113.9',
+  }));
+
+  const rows = harness.calls
+    .filter((call) => call.method === 'POST' && call.url.includes('/rest/v1/auth_login_attempts'))
+    .flatMap((call) => JSON.parse(call.body ?? '[]') as Array<{ bucket_hash: string }>);
+  const hashes = rows.map((row) => row.bucket_hash);
+
+  const nicknameBucket = await sha256Hex('nl:n|203.0.113.9');
+  const ipBucket = await sha256Hex('nl:ip|203.0.113.9');
+  const pairBucket = await sha256Hex('nl:np|203.0.113.9|203.0.113.9');
+  const unprefixed = await sha256Hex('203.0.113.9');
+
+  assert(hashes.includes(nicknameBucket), '应写入带 nl:n| 前缀的昵称桶');
+  assert(hashes.includes(ipBucket), '应写入带 nl:ip| 前缀的 IP 桶');
+  assert(hashes.includes(pairBucket), '应写入带 nl:np| 前缀的昵称+IP 桶');
+  assert(nicknameBucket !== ipBucket, '昵称桶与 IP 桶哈希必须不同');
+  assert(nicknameBucket !== pairBucket && ipBucket !== pairBucket, '三个桶哈希两两不同');
+  assert(hashes.every((hash) => hash !== unprefixed), '不得出现无前缀摘要');
+
+  // 日志里的 nickname_hash / ip_hash 也来自带前缀的桶键，不会互相撞成同值
+  const logLine = harness.logs.find((line) => line.includes('"outcome":"auth_failed"'));
+  if (logLine === undefined) throw new Error('断言失败：应有一条 auth_failed 日志');
+  const record = JSON.parse(logLine) as { nickname_hash: string; ip_hash: string };
+  assert(record.nickname_hash === shortHash(nicknameBucket), '日志 nickname_hash 取昵称桶前缀摘要');
+  assert(record.ip_hash === shortHash(ipBucket), '日志 ip_hash 取 IP 桶前缀摘要');
+  assert(record.nickname_hash !== record.ip_hash, '日志两个哈希不得相同');
 });
 
 Deno.test('legacy 回滚开关：503，且不做解析、不发上游请求', async () => {

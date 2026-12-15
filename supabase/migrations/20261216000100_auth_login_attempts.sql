@@ -40,7 +40,9 @@ create index if not exists auth_login_attempts_created_idx
 comment on table public.auth_login_attempts is
   'P2 nickname-login 限频计数（7 天保留）。bucket_hash 为 sha256 摘要，禁止写入明文昵称/IP；仅 service_role 可访问';
 comment on column public.auth_login_attempts.bucket_hash is
-  '限频桶键的 sha256 摘要，形如 sha256("nl:np:<nickname>|<ip>") 的十六进制';
+  '限频桶键的 sha256 摘要，三个维度各自带 scope 前缀做 domain separation：'
+  || 'nl:np -> sha256("nl:np|<nickname>|<ip>")，nl:n -> sha256("nl:n|<nickname>")，'
+  || 'nl:ip -> sha256("nl:ip|<ip>")；禁止写入无前缀摘要或明文昵称/IP';
 comment on column public.auth_login_attempts.outcome is
   'auth_failed（计入昵称类窗口）/ ok（仅计入 IP 窗口）';
 
