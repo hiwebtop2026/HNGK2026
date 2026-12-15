@@ -206,7 +206,7 @@ BEGIN
    WHERE p.oid = v_oid;
 
   v_anon_eff  := CASE WHEN to_regrole('anon') IS NOT NULL
-                      THEN has_function_privilege('anon', v_oid, 'EXECUTE') ELSE false END;
+                      THEN has_function_privilege('anon'::name, v_oid, 'EXECUTE') ELSE false END;
   v_auth_eff  := CASE WHEN to_regrole('authenticated') IS NOT NULL
                       THEN has_function_privilege('authenticated', v_oid, 'EXECUTE') ELSE false END;
   v_svc_eff   := CASE WHEN to_regrole('service_role') IS NOT NULL
@@ -273,7 +273,7 @@ SELECT
   COALESCE(array_to_string(p.proconfig, ', '), '(未设置)') AS proconfig,
   COALESCE(p.proacl::text, '(NULL)')               AS acl,
   CASE WHEN to_regrole('anon') IS NOT NULL
-       THEN has_function_privilege('anon', p.oid, 'EXECUTE') END          AS anon_can_execute,
+       THEN has_function_privilege('anon'::name, p.oid, 'EXECUTE') END          AS anon_can_execute,
   CASE WHEN to_regrole('authenticated') IS NOT NULL
        THEN has_function_privilege('authenticated', p.oid, 'EXECUTE') END AS authenticated_can_execute,
   CASE WHEN to_regrole('service_role') IS NOT NULL
