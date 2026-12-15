@@ -114,9 +114,7 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
       if (canonicalBatchType !== CANONICAL_BATCH_TYPE) continue;
       
       const schoolKey = extractSchoolNameKey(score.school_name);
-      // 组号统一 trim：库里存在「 01」「01 」这类带空白的写法，
-      // 不归一会让同一专业组被判成两个键，凭空多出重复专业组。
-      const groupNumber = (score.group_number ?? '').trim()
+      const groupNumber = score.group_number
         || (score.group_name?.match(/\(\d+\)/) || [])[0]
         || '';
       const key = `${schoolKey}#${groupNumber}`;
