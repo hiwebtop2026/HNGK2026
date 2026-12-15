@@ -6,6 +6,18 @@
 
 ## 0. 结论摘要（先看）
 
+### 0.1 ③ 合并门禁（评审确认）
+
+| 项 | 判据 |
+| --- | --- |
+| 代码一致性 | `main` 与改造分支结果等价（同一输入、同一数据快照） |
+| 分页/排序/计数 | 与 DB 的 Q1/Q3/Q6/Q7/Q9 一致：页数、末页行数、累计、id 序列、code 序列 md5 |
+| 416 | `total > 0` 且 `total % 500 == 0` 时：`dataPages=N`、`requests=N+1`、`terminalStatus=416` **属成功终止**；**error 日志数量不作为失败判据** |
+| 指标恒等式 | `M = A`、`G = M + D`、`K ≤ M`、`F ≤ M` |
+| **不在 ③** | 2026/2024 数据完整性 → **D0**；`clearCache()` 漏清、部分结果缓存 30 分钟 → **P1** |
+
+`admission.2026_raw_but_no_valid` 保留为 `DATA_DEFECT` / `WARN` 检查，供 D0 使用，不参与 ③ 硬失败。
+
 已落地的可执行资产：
 
 | 文件 | 作用 | 本轮是否执行 |
@@ -15,16 +27,16 @@
 | `baseline_major_cache.test.ts` | mock 计数验证 #5「第二次调用零请求」与部分结果缓存缺陷 | **未执行**（缺 `node_modules`） |
 | `baseline/static/static-summary.json` | `src/data/schoolData.ts` 静态数据摘要 | 已执行 |
 
-按严重程度排序的基线发现（仅记录，不改 RLS/算法/权重）：
+按严重程度排序的基线发现（仅记录，不改 RLS/算法/权重；标注归属）：
 
-1. **2026 静默清空风险**：`supabaseDataLoader.ts:201-224` 用「原始记录数 > 0」判定最近招生年。若 2026 有记录但没有一条「本科普通批 + 有效分数」，`latestAdmissionYear` 仍是 2026，随后所有专业组因 `score2026 = null` 被剔除，`A = 0`；而 178-193 的告警只看 `result.size`（G），G 由 2023-2025 撑起时不会告警，页面可能静默回退静态数据。
-2. **部分分页结果会被缓存 30 分钟**：两个服务出错都是 `break` 返回部分数组。
+1. **[D0 / DATA_DEFECT]** **2026 静默清空风险**：`supabaseDataLoader.ts:201-224` 用「原始记录数 > 0」判定最近招生年。若 2026 有记录但没有一条「本科普通批 + 有效分数」，`latestAdmissionYear` 仍是 2026，随后所有专业组因 `score2026 = null` 被剔除，`A = 0`；而 178-193 的告警只看 `result.size`（G），G 由 2023-2025 撑起时不会告警，页面可能静默回退静态数据。该检查在脚本中为 `DATA_DEFECT` / `WARN`，**不作为 ③ 硬失败**。
+2. **[P1]** **部分分页结果会被缓存 30 分钟**：两个服务出错都是 `break` 返回部分数组。
    - #5：非空部分数组被 `cacheService` 当成正常结果写入（`cacheService.ts:53-57, 133-136`），TTL 30 分钟（`:6`）。
    - #3：`loadSchoolData` 把聚合结果整体缓存（`supabaseDataLoader.ts:40-47`），某年请求中途失败时缓存的是部分专业组。
-3. **`majorScoreService.clearCache()` 漏清 `getByProvince` / `getBySchoolAndProvince`**（`majorScoreService.ts:365-375`）。数据导入后即使调用 clearCache，海南全省专业数据仍可能旧缓存 30 分钟。
-4. **末页 416 会产生“成功但报错”的日志**：当 `total` 恰为 500 的整数倍，应用会多请求一页越界 Range；Supabase/PostgREST 常返回 416，服务走 `error` 分支 `break`，因此会打 error(156/119) 后再打结束日志(173/137)，但数据是完整的。以采集产物 `terminalStatus` 为准，不要误判为失败。
-5. **同年同键重复行会“吞掉”原始记录数**：`Map` 同键后行覆盖分数、首行保留元数据；`raw_rows ≠ groups`。SQL Q3 的 `dup_key_rows` 与脚本 `duplicateKeyRows` 是必查项。
-6. **静态数据不可直接比**：`schoolData.ts` 共 5262 条，2024 非空仅 432 条，且没有 `score2026` 字段；`province` 是院校所在地、`region` 才是招生省份，与数据库 `province` 语义不同。
+3. **[P1]** **`majorScoreService.clearCache()` 漏清 `getByProvince` / `getBySchoolAndProvince`**（`majorScoreService.ts:365-375`）。数据导入后即使调用 clearCache，海南全省专业数据仍可能旧缓存 30 分钟。
+4. **[③ 契约]** **末页 416 是成功终止**：当 `total` 恰为 500 的整数倍，应用会多请求一页越界 Range；PostgREST 常返回 416，服务走 `error` 分支 `break`，因此会打 error(156/119) 后再打结束日志(173/137)，但数据是完整的。manifest 输出 `expectedTerminal416` 与 `terminalStatus`；**error 日志数量不作为失败判据**。
+5. **[③ 指标]** **M = A**：`M` 取自 `loadFromAdmissionScores` 的返回值（`activeGroups.length`），因此 `M=A`、`G=M+D`、`K≤M`、`F≤M`；SQL 与脚本均按此校验。
+6. **[数据对比]** **静态数据不可直接比**：`schoolData.ts` 共 5262 条，2024 非空仅 432 条，且没有 `score2026` 字段；`province` 是院校所在地、`region` 才是招生省份，与数据库 `province` 语义不同。
 
 ## 1. 范围、代码依据与口径
 
@@ -55,16 +67,18 @@
 
 ### 1.3 聚合日志与精确公式（`src/utils/supabaseDataLoader.ts:72-225`）
 
-| 符号 | 日志原文 | 代码含义 | 精确公式 |
-| --- | --- | --- | --- |
-| M | `admission_scores表加载了 M 个院校专业组`（`:58`） | `admissionData.length`，即 `loadFromAdmissionScores` 的返回值 | **M = A**（返回的是 `activeGroups`） |
-| K | `合并后共有 K 个院校专业组`（`:66`） | 二次键去重后的 Map size | `normalizeSchoolName(item.name) + '#' + (item.groupNumber || item.code)` 去重 |
-| G | `admission_scores聚合后专业组数`（`:195`） | 跨年合并 Map size | 有效行按 `normalizeSchoolName(school_name)#组号` 去重 |
-| D | `剔除X年未招生专业组: D 个`（`:217`） | 最近招生年无分数的组 | **D = G − A** |
-| A | `保留在招专业组: A 个`（`:217`） | 最近招生年有分数的组 | **A = M** |
-| F | `最近三年数据齐全的在招专业组`（`:222`） | 最近三年（≤latest 的最后 3 年）都有分数 | `recentYears.every(score !== null)` |
+| 符号 | 日志原文 | 代码含义 | 精确公式 | dev smoke 字段 |
+| --- | --- | --- | --- | --- |
+| M | `admission_scores表加载了 M 个院校专业组`（`:58`） | `admissionData.length`，即 `loadFromAdmissionScores` 的返回值 | **M = A**（返回的是 `activeGroups`） | `groups_active` |
+| K | `合并后共有 K 个院校专业组`（`:66`） | 二次键去重后的 Map size | `normalizeSchoolName(item.name) + '#' + (item.groupNumber || item.code)` 去重 | `groups_rekeyed`（smoke 需补充；无则从明细复算） |
+| G | `admission_scores聚合后专业组数`（`:195`） | 跨年合并 Map size | 有效行按 `normalizeSchoolName(school_name)#组号` 去重 | `groups_total` |
+| D | `剔除X年未招生专业组: D 个`（`:217`） | 最近招生年无分数的组 | **D = G − A** | `groups_dropped`（= `groups_total - groups_active`） |
+| A | `保留在招专业组: A 个`（`:217`） | 最近招生年有分数的组 | **A = M** | `groups_active` |
+| F | `最近三年数据齐全的在招专业组`（`:222`） | 最近三年（≤latest 的最后 3 年）都有分数 | `recentYears.every(score !== null)` | `groups_full3y`（smoke 需补充；无则从明细复算） |
 
 恒等式：`G = M + D`，`A = M`，`K ≤ M`，`F ≤ M`。
+
+dev smoke 最小契约：`groups_total` 必须是**剔除前**的 G，`groups_active` 必须是 A=M；D 由 `groups_total - groups_active` 派生。若 smoke 的 `groups_total` 实际是二次键后的值，应改名为 `groups_rekeyed`（对应 K），并新增 `groups_before_rekey` 对应 G。K/F 暂未输出时，③ 只强制 `groups_total` / `groups_active`，K/F 从明细复算并在报告中标注。
 
 精确语义（按代码顺序）：
 
@@ -170,7 +184,8 @@ node .../baseline_fetch.mjs --target major     --out .../baseline/pre-major
 * `endpoint` 只记录 `***.supabase.co`、`keyRole=anon`、`keyFingerprintSha256_12`，不含 URL/密钥原文。
 * `writesPerformed = 0`，脚本只发 `GET /rest/v1`。
 * 脚本遇到 4xx/5xx/网络错误会中止并写 `run-failed.json`，**不会**落一份“部分数据当基线”；应用侧 `break` 返回部分的行为用 3.5 的阻断请求观测。
-* 末页 416 只表示越界 Range，不一定是失败：`terminalRangeError=true` 且 `cumulative=total` 时数据完整。
+* 416 契约：`total > 0` 且 `total % 500 == 0` 时，`dataPages=N`、`requests=N+1`、`terminalStatus=416` 属**成功终止**。manifest 提供 `expectedTerminal416` / `terminalStatus` / `terminal416Matched`；**error 日志数量不作为失败判据**。
+* 数据完整性（2026/2024）不在 ③ 判定：相关检查标为 `DATA_DEFECT` / `WARN`，归 D0。
 
 ### 3.4 #5 缓存闭包与部分失败（mock 计数）
 
@@ -183,8 +198,10 @@ npx vitest run data-governance/p5-pagination/baseline_major_cache.test.ts
 
 1. 501 行 = 500 + 1，两次 `.range` 调用；第二次调用零新增请求。
 2. 空结果不缓存，两次调用各发一次请求。
-3. 第 2 页出错返回 500 行部分数据，且部分结果被缓存、不重试（改造前缺陷）。
-4. `clearCache()` 后仍命中 `getByProvince` 旧缓存（改造前缺口）。
+3. 第 2 页出错返回 500 行部分数据，且部分结果被缓存、不重试（改造前缺陷，P1）。
+4. `clearCache()` 后仍命中 `getByProvince` 旧缓存（改造前缺口，P1）。
+
+> **本轮未执行**：当前环境缺 `node_modules`。`npm ci` 后补跑；若仍无法执行，在交接记录中保持“未执行”，不得写成通过。P1 项（3/4 条断言）不进入 ③ 门禁。
 
 #3 的同类缓存闭包已有测试：`src/utils/supabaseDataLoader.test.ts:66-74`（首次 4 次调用，二次不再增加）。
 
@@ -200,7 +217,7 @@ npx vitest run data-governance/p5-pagination/baseline_major_cache.test.ts
 6. 验证部分失败：Network 右键 `major_scores` 请求 → Block request URL，清缓存后再触发：
    - 预期：`:119` error + `:137` 结束（总记录数为 0 或部分）；表格显示空态/部分数据，不白屏；
    - 注意随后 30 分钟内可能一直读部分缓存（发现 2）。
-7. 验证末页 416：找 `total` 恰为 500 整数倍的省份/年份；预期出现一条 error 日志但总记录数完整。以 `manifest.terminalStatus` 对照。
+7. 验证末页 416：找 `total` 恰为 500 整数倍的省份/年份；预期 `dataPages=N`、`requests=N+1`、`terminalStatus=416`，总记录数完整，**error 日志数量不计入失败判据**。开发侧 smoke 按 manifest 的 `expectedTerminal416` 对齐，不要求“零 error 日志”。
 
 ### 3.6 方案专业推荐一致性
 
@@ -263,33 +280,40 @@ diff -u pre/summary.md post/summary.md
 
 ## 4. 预期结果与失败判据（SQL 逐条）
 
+> 下表 Q1/Q3/Q4/Q5/Q7/Q10 的“失败判据”属于 **D0 数据完整性**；③ 合并门禁不以行数/存在性判失败，只看 Q6/Q7/Q9 与脚本的分页、排序、计数一致性。
+
 | Q | 目的 | 预期 | 失败判据 |
 | --- | --- | --- | --- |
 | Q0 | 列/索引/省份取值存在性 | 依赖列齐全；admission 有 `(year, group_code)` 唯一索引；`province` 取值只有 `海南` | 缺 `province`/`id`/`group_number`/`batch_type`；或出现 `海南省`/空白/NULL → 停止，先核对 schema 与省份口径 |
-| Q1 | admission 逐年原始数 | 2023-2025 > 0；2026 允许 0 | 2023-2025 为 0；或有大量 null/0 分/空校名未解释 |
+| Q1 | admission 逐年原始数 | 2023-2025 > 0；2026 允许 0 | **[D0]** 2023-2025 为 0；或有大量 null/0 分/空校名未解释 |
 | Q2 | 批次分布 | canonical 占绝大多数；unknown 为 0 或有明确来源 | canonical=0 且 rows>0；unknown 跨年大量存在 |
-| Q3 | 逐年应用键组数 | groups ≤ valid_rows ≤ raw_rows；dup_key_rows 可解释 | groups > valid_rows；dup_key_rows 大量且未记录；2026 raw>0 但 valid=0 |
-| Q4 | G/M/D/A/K/F | `G=M+D`、`A=M`、`K≤M`、`F≤M` | `K>M`；`2026 raw>0 且 A=0`；D<0 |
-| Q5 | latestYear 判定 | latest = 有记录最大年；全 0 回退 2025 | 2026 有记录但 Q3 2026 valid=0（静默清空风险） |
-| Q6 | #3 code 序列 md5 | code_rows=Q1.raw_rows；md5=脚本 `codeSeqMd5` | 行数/md5 不一致 → 排序/过滤/分页口径不同 |
-| Q7 | major 逐年总览 | id 唯一；年份覆盖 2023-2025（或 2026） | distinct_ids<raw_rows；某年 0；必填字段大量缺失 |
-| Q8 | major 候选唯一键 | duplicate_rows 记录基线；top 50 可解释 | 候选键不成立；同键 min_score 冲突无法解释 |
-| Q9 | admission id 唯一性 | total=distinct_ids；null_ids=0 | 任一不满足 → order by id 分页不可用 |
-| Q10 | 院校覆盖缺口 | 缺口可解释（当年无专业数据等） | 主流本科院校大面积缺失 → major 导入不完整 |
-| Q11 | group_number 格式 | 各年主格式稳定；other=0 | 相邻年份格式漂移 → 跨年键不可比，D 可能是假停招 |
-| Q12 | group_code 跨年漂移 | 少量可解释 | 大面积漂移 → 不能用 code 做跨年合并 |
+| Q3 | 逐年应用键组数 | groups ≤ valid_rows ≤ raw_rows；dup_key_rows 可解释 | groups > valid_rows；dup_key_rows 大量且未记录；**[D0]** 2026 raw>0 但 valid=0 |
+| Q4 | G/M/D/A/K/F | `G=M+D`、`A=M`、`K≤M`、`F≤M` | `K>M`；D<0；**[D0]** `2026 raw>0 且 A=0` |
+| Q5 | latestYear 判定 | latest = 有记录最大年；全 0 回退 2025 | **[D0]** 2026 有记录但 Q3 2026 valid=0（静默清空风险） |
+| Q6 | #3 code 序列 md5 | code_rows=Q1.raw_rows；md5=脚本 `codeSeqMd5` | 行数/md5 不一致 → 排序/过滤/分页口径不同（③） |
+| Q7 | major 逐年总览 | id 唯一；年份覆盖 2023-2025（或 2026） | distinct_ids<raw_rows（③）；**[D0]** 某年 0；必填字段大量缺失 |
+| Q8 | major 候选唯一键 | duplicate_rows 记录基线；top 50 可解释 | 候选键不成立；同键 min_score 冲突无法解释（D0） |
+| Q9 | admission id 唯一性 | total=distinct_ids；null_ids=0 | 任一不满足 → order by id 分页不可用（③） |
+| Q10 | 院校覆盖缺口 | 缺口可解释（当年无专业数据等） | **[D0]** 主流本科院校大面积缺失 → major 导入不完整 |
+| Q11 | group_number 格式 | 各年主格式稳定；other=0 | 相邻年份格式漂移 → 跨年键不可比，D 可能是假停招（D0） |
+| Q12 | group_code 跨年漂移 | 少量可解释 | 大面积漂移 → 不能用 code 做跨年合并（D0） |
 
-脚本侧全局失败判据：
+脚本侧全局判据（③）：
 
 * 缺 URL/anon key → 退出码 3，不产生基线。
 * HTTP 401/403 → RLS/密钥问题；404 → 表不存在；退出码 2。
 * 分页过程中 `Content-Range` 总行数变化 → 并发写入，基线不成立（退出码 2）。
 * 跨页 id 重复或 null → `no_duplicate_ids` / `no_null_ids` FAIL。
 * `dataPages != ceil(total/500)`、`last_page_rows` 越界、`cumulative != total`、`request_count` 不符 → FAIL。
-* 2023/2024/2025 任一年 `rawRows = 0` → FAIL（年份数据缺失）；2026 为 0 仅 WARN（允许未入库）。
-* `major_scores` 总行数为 0 → FAIL（基线无意义）。
+* `total > 0 && total % 500 == 0`：`expectedTerminal416=true`，`requests=expectedPages+1`，`terminalStatus=416` 属成功终止；**error 日志数量不作为失败判据**。
 * `order_monotonic_by_id` 失败是 WARN（文本 id 大小写/排序规则可能不同），需人工确认。
-* `K>M`、`G≠M+D`、`2026 raw>0 且 valid=0` → FAIL。
+* `K>M`、`G≠M+D` → FAIL。
+
+数据缺陷（D0，仅 WARN，不进入 ③）：
+
+* 2023/2024/2025 任一年 `rawRows = 0`；2026 为 0 或 `2026 raw>0 且 valid=0`。
+* `major_scores` 总行数为 0。
+* 上述检查均带 `category=DATA_DEFECT`、`level=warn`，在 `manifest.checks` 中保留给 D0 汇总。
 
 ## 5. 边界覆盖（不改库）
 
@@ -303,7 +327,7 @@ diff -u pre/summary.md post/summary.md
 
 补充：
 
-* 这些构造只用于验证分页循环，**不作为基线**；`--province __none__` 会让 admission 的 2023-2025 年份检查 FAIL，属预期，请加 `--target major` 或只看 major 侧。
+* 这些构造只用于验证分页循环，**不作为基线**；`--province __none__` 会让 admission 的年份检查变成 `DATA_DEFECT/WARN`，不会 FAIL，但仍建议加 `--target major` 或只看 major 侧。
 * 不要用 `--page-size > 1000` 做“一页装下”实验：Supabase 默认 `db-max-rows=1000` 会静默截断，循环会误判为短页。脚本已限制 `1..1000`。
 * 数据库侧构造“一页+1”需要 `pageSize = total - 1` 且 `≤1000`；admission/major 大表通常不满足，因此以 `--self-test` 的 501 fixture 为准。
 * 所有构造均为内存 fixture 或只读 `GET`，不执行 `INSERT/UPDATE/DELETE/TRUNCATE`。
@@ -342,6 +366,15 @@ diff -u pre/summary.md post/summary.md
   "writesPerformed": 0,
   "province": "海南",
   "pageSize": 500,
+  "contract": {
+    "mergeGate": "main 与分支等价 + 分页/排序/计数与 DB 一致",
+    "dataIntegrity": "2026/2024 数据完整性归 D0；③ 标记 DATA_DEFECT/WARN",
+    "terminal416": {
+      "rule": "total>0 且 total%pageSize==0 时 dataPages=N、requests=N+1、terminalStatus=416 属成功终止",
+      "errorLogCountIsFailure": false
+    },
+    "metrics": "M=A; G=M+D; K<=M; F<=M"
+  },
   "admission": {
     "perYear": {
       "2023": {
@@ -352,6 +385,8 @@ diff -u pre/summary.md post/summary.md
         "dataPages": "<ceil(raw/500)>",
         "requests": "<dataPages 或 dataPages+1>",
         "terminalStatus": "200 | 206 | 416 | null（末页不满时无额外请求）",
+        "expectedTerminal416": "<total>0 且 total%500==0>",
+        "terminal416Matched": "<terminalStatus==416>",
         "codeSeqMd5": "<Q6 / 脚本>"
       },
       "2024": {},
@@ -374,12 +409,15 @@ diff -u pre/summary.md post/summary.md
     "dataPages": "<ceil(total/500)>",
     "requests": "<dataPages 或 dataPages+1>",
     "terminalStatus": "200 | 206 | 416 | null（末页不满时无额外请求）",
+    "expectedTerminal416": "<total>0 且 total%500==0>",
+    "terminal416Matched": "<terminalStatus==416>",
     "candidateDuplicateRows": "<Q8>",
     "missingSchoolsByYear": "<Q10>"
   },
   "checks": [
     { "id": "admission.G_equals_M_plus_D", "pass": true },
-    { "id": "major.cumulative_equals_total", "pass": true }
+    { "id": "major.cumulative_equals_total", "pass": true },
+    { "id": "admission.2026_raw_but_no_valid", "pass": true, "level": "warn", "category": "DATA_DEFECT" }
   ],
   "failures": []
 }
@@ -394,7 +432,7 @@ diff -u pre/summary.md post/summary.md
 [DEBUG][majorScoreService] 获取海南数据完成，总记录数: <total>
 ```
 
-若 `total % 500 == 0`，在最后一条每页日志与结束日志之间可能多一条 `:119` error（越界 Range 416）；若请求真的失败，`:119` 后仍会打 `:137`，但总记录数小于 `total`。
+若 `total % 500 == 0`，在最后一条每页日志与结束日志之间会出现一次越界 Range 请求；`terminalStatus=416` 属成功终止，`expectedTerminal416=true`。**error 日志数量不作为失败判据**；只有 `cumulative < total` 或结束日志总记录数小于 `total` 才说明真的失败。
 
 ## 8. 未执行项清单
 

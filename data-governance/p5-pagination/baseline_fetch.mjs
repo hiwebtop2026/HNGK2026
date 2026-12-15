@@ -459,6 +459,14 @@ function evaluatePagination(result, pageSize) {
           ? expectedPages + 1
           : expectedPages;
 
+  // 416 契约：total 为 pageSize 整数倍时，末页之后必有一次越界 Range 请求。
+  // PostgREST 常见返回 416；这是成功终止，error 日志数量不作为失败判据。
+  const expectedTerminal416 =
+    result.total !== null && result.total > 0 && result.total % pageSize === 0;
+  const terminal416Matched = expectedTerminal416
+    ? result.terminalStatus === 416
+    : null;
+
   const checks = [
     {
       id: 'data_pages_equals_ceil_total',
@@ -521,6 +529,9 @@ function evaluatePagination(result, pageSize) {
     lastPageRows,
     expectedLastPageRows,
     expectedRequests,
+    expectedTerminal416,
+    terminal416Matched,
+    terminalStatus: result.terminalStatus,
     checks,
   };
 }
@@ -1074,6 +1085,25 @@ async function main() {
     pageSize: args.pageSize,
     canonicalPageSize: args.pageSize === DEFAULT_PAGE_SIZE,
     years: args.years,
+    contract: {
+      mergeGate:
+        'main 与分支结果等价 + 分页/排序/计数与 DB 一致；数据完整性不在此判定',
+      dataIntegrity: '2026/2024 数据完整性由 D0 负责，③ 基线只标记 DATA_DEFECT/WARN',
+      terminal416: {
+        rule:
+          'total > 0 且 total % pageSize == 0 时：dataPages = ceil(total/pageSize)，' +
+          'requests = dataPages + 1，terminalStatus = 416 属成功终止',
+        errorLogCountIsFailure: false,
+      },
+      metrics: 'M = A；G = M + D；K <= M；F <= M',
+      devSmokeFields: {
+        groups_total: 'G（跨年合并、剔除前）',
+        groups_active: 'A = M（最近招生年在招）',
+        groups_dropped: 'D = groups_total - groups_active',
+        groups_rekeyed: 'K（二次键去重；smoke 需补充或从明细复算）',
+        groups_full3y: 'F（最近三年齐全；smoke 需补充或从明细复算）',
+      },
+    },
     checks: [],
     failures: [],
     admission: null,
@@ -1137,6 +1167,8 @@ async function main() {
           terminalEmptyRequest: pagination.terminalEmpty,
           terminalStatus: pagination.terminalStatus,
           terminalRangeError: pagination.terminalRangeError,
+          expectedTerminal416: evaluation.expectedTerminal416,
+          terminal416Matched: evaluation.terminal416Matched,
           codeSeqMd5,
           pagination: evaluation,
         };
@@ -1256,11 +1288,13 @@ async function main() {
             (aggregation.yearRecordCount[2026] ?? 0) > 0 &&
             (aggregation.perYear[2026]?.validRows ?? 0) === 0
           ),
+          level: 'warn',
+          category: 'DATA_DEFECT',
           actual: {
             raw2026: aggregation.yearRecordCount[2026] ?? 0,
             valid2026: aggregation.perYear[2026]?.validRows ?? 0,
           },
-          expected: '2026 有原始行时必须有本科普通批有效行，否则 latest=2026 会把全部组剔除',
+          expected: 'DATA_DEFECT：2026 有原始行但无本科普通批有效行；留给 D0，不作为 ③ 硬失败',
         }
       );
 
@@ -1268,16 +1302,19 @@ async function main() {
         manifest.checks.push({
           id: `admission.${year}_has_rows`,
           pass: (aggregation.yearRecordCount[year] ?? 0) > 0,
+          level: 'warn',
+          category: 'DATA_DEFECT',
           actual: aggregation.yearRecordCount[year] ?? 0,
-          expected: '> 0',
+          expected: '> 0（数据完整性归 D0，不作为 ③ 硬失败）',
         });
       }
       manifest.checks.push({
         id: 'admission.2026_has_rows',
         pass: (aggregation.yearRecordCount[2026] ?? 0) > 0,
         level: 'warn',
+        category: 'DATA_DEFECT',
         actual: aggregation.yearRecordCount[2026] ?? 0,
-        expected: '> 0（允许未入库；为 0 时 latest 回退 2025）',
+        expected: '> 0（允许未入库；数据完整性归 D0，不作为 ③ 硬失败）',
       });
 
       console.log(
@@ -1322,6 +1359,8 @@ async function main() {
         terminalEmptyRequest: pagination.terminalEmpty,
         terminalStatus: pagination.terminalStatus,
         terminalRangeError: pagination.terminalRangeError,
+        expectedTerminal416: evaluation.expectedTerminal416,
+        terminal416Matched: evaluation.terminal416Matched,
         pageLog: pagination.requests,
         summary,
         pagination: evaluation,
@@ -1338,8 +1377,10 @@ async function main() {
       manifest.checks.push({
         id: 'major.has_rows',
         pass: pagination.cumulative > 0,
+        level: 'warn',
+        category: 'DATA_DEFECT',
         actual: pagination.cumulative,
-        expected: '> 0',
+        expected: '> 0（数据完整性归 D0，不作为 ③ 硬失败）',
       });
 
       await writeJson(join(outDir, 'major-page-log.json'), {
@@ -1352,6 +1393,8 @@ async function main() {
         terminalEmptyRequest: pagination.terminalEmpty,
         terminalStatus: pagination.terminalStatus,
         terminalRangeError: pagination.terminalRangeError,
+        expectedTerminal416: evaluation.expectedTerminal416,
+        terminal416Matched: evaluation.terminal416Matched,
         pageLog: pagination.requests,
         checks: evaluation.checks,
       });
@@ -1476,6 +1519,12 @@ function buildSummaryMarkdown(manifest) {
   lines.push(`- keyFingerprint: ${manifest.endpoint.keyFingerprintSha256_12}`);
   lines.push(`- province: ${manifest.province}`);
   lines.push(`- pageSize: ${manifest.pageSize}${manifest.canonicalPageSize ? '' : '（非 500，仅边界实验）'}`);
+  if (manifest.contract) {
+    lines.push(`- mergeGate: ${manifest.contract.mergeGate}`);
+    lines.push(`- dataIntegrity: ${manifest.contract.dataIntegrity}`);
+    lines.push(`- terminal416: ${manifest.contract.terminal416.rule}；error 日志数不作为失败判据`);
+    lines.push(`- metrics: ${manifest.contract.metrics}`);
+  }
   lines.push('');
   if (manifest.admission) {
     const aggregation = manifest.admission.aggregation;
@@ -1485,13 +1534,13 @@ function buildSummaryMarkdown(manifest) {
     lines.push(`- G / M / D / A / K / F: ${aggregation.groupsTotalG} / ${aggregation.activeGroupsM} / ${aggregation.droppedGroupsD} / ${aggregation.activeGroupsA} / ${aggregation.rekeyedGroupsK} / ${aggregation.fullHistoryGroupsF}`);
     lines.push(`- distinctSchools: ${aggregation.distinctSchools}`);
     lines.push('');
-    lines.push('| year | raw | valid | groups | dupKeyRows | pages | requests | codeSeqMd5 |');
-    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
+    lines.push('| year | raw | valid | groups | dupKeyRows | pages | requests | terminalStatus | expected416 | codeSeqMd5 |');
+    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const year of manifest.admission.years) {
       const yearRows = manifest.admission.perYear[year];
       const stats = aggregation.perYear[year];
       lines.push(
-        `| ${year} | ${stats.rawRows} | ${stats.validRows} | ${stats.groups} | ${stats.duplicateKeyRows} | ${yearRows.dataPages} | ${yearRows.requests} | ${yearRows.codeSeqMd5} |`
+        `| ${year} | ${stats.rawRows} | ${stats.validRows} | ${stats.groups} | ${stats.duplicateKeyRows} | ${yearRows.dataPages} | ${yearRows.requests} | ${yearRows.terminalStatus ?? 'null'} | ${yearRows.expectedTerminal416} | ${yearRows.codeSeqMd5} |`
       );
     }
     lines.push('');
@@ -1502,6 +1551,7 @@ function buildSummaryMarkdown(manifest) {
     lines.push(`- totalRows: ${manifest.major.totalRows}`);
     lines.push(`- dataPages / requests: ${manifest.major.dataPages} / ${manifest.major.requests}`);
     lines.push(`- terminalStatus: ${manifest.major.terminalStatus}${manifest.major.terminalRangeError ? '（416 越界；应用会多打一条 error 日志，但数据完整）' : manifest.major.terminalStatus === null ? '（末页不满，无额外空页请求）' : ''}`);
+    lines.push(`- expectedTerminal416 / matched: ${manifest.major.expectedTerminal416} / ${manifest.major.terminal416Matched}`);
     lines.push(`- candidateDuplicateRows: ${manifest.major.summary.candidateDuplicateRows}`);
     lines.push('');
   }
@@ -1518,7 +1568,14 @@ function buildSummaryMarkdown(manifest) {
   lines.push('## 检查');
   lines.push('');
   for (const check of manifest.checks) {
-    const state = check.pass === true ? 'PASS' : check.pass === false ? 'FAIL' : 'WARN';
+    const state =
+      check.pass === true
+        ? 'PASS'
+        : check.category === 'DATA_DEFECT'
+          ? 'DATA_DEFECT'
+          : check.pass === false
+            ? 'FAIL'
+            : 'WARN';
     lines.push(`- ${state} ${check.id}（actual=${JSON.stringify(check.actual)}，expected=${JSON.stringify(check.expected)}）`);
   }
   lines.push('');
