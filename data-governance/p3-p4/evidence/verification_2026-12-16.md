@@ -196,3 +196,33 @@ git apply --check volunteer_plans_dead_code.diff        -> 通过
 两步顺序应用                                             -> 通过
 ```
 
+### 3.7 只读核查 / 止血 / 复验三脚本测试（PG 16.4）
+
+```text
+A. 止血前执行 readonly_auth_otps_rls_acl.sql
+   -> OK（只读事务，输出 relrowsecurity / pg_policies / 表级与列级授权 / ACL）
+
+B. 执行 20261216000200_p0_auth_otps_lockdown.sql（已带 BEGIN/COMMIT）
+   run 1 OK
+   run 2 OK
+   before: rls=false, anon SELECT=true, authenticated INSERT=true,
+           service_role SELECT/INSERT=false, policies=0
+           额外列级授权：anon SELECT(email, code)、authenticated UPDATE(used)
+   after : rls=true,  anon/authenticated 表级与列级权限全部 false,
+           service_role SELECT/INSERT=true, policies=0
+
+C. 止血后执行 verify_auth_otps_lockdown.sql
+   -> OK（anon/authenticated 均 42501；service_role 可读）
+
+D. 止血前执行 verify_auth_otps_lockdown.sql
+   -> 按预期 RAISE EXCEPTION，列出 20 项失败
+      （RLS 未启用、anon/authenticated 仍有表级/列级权限等）
+
+E. 止血后再次执行 readonly_auth_otps_rls_acl.sql
+   -> OK
+```
+
+说明：`SET LOCAL ROLE anon/authenticated/service_role` 的行为复验在 PGlite 中可执行；
+在 Supabase SQL Editor 中以 `postgres` 执行同样适用。
+
+

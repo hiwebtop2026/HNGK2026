@@ -8,9 +8,10 @@
 --
 -- 本迁移只做四件事：
 --   1) ENABLE ROW LEVEL SECURITY；
---   2) REVOKE ALL ON TABLE public.auth_otps FROM anon, authenticated；
+--   2) REVOKE ALL ON TABLE public.auth_otps FROM anon, authenticated，
+--      并逐列收回列级授权（表级 REVOKE 不会清除列级 GRANT）；
 --   3) 只给 service_role 授 SELECT/INSERT/UPDATE/DELETE（send-otp 用 service_role 写入）；
---   4) 迁移内自检：RLS 必须开启、anon/authenticated 必须无任何表权限、
+--   4) 迁移内自检：RLS 必须开启、anon/authenticated 必须无任何表级/列级权限、
 --      service_role 必须有 INSERT/SELECT、表上必须零策略。
 --
 -- 幂等性：ENABLE RLS / REVOKE / GRANT 均可重复执行。
@@ -26,10 +27,24 @@
 --       - 若决定退役 auth_otps：不要执行本文件，改为删除本迁移并走退役流程。
 --   * 因此在新环境上，本文件必须排在 P3 之后；时间戳已满足。
 --
--- 执行方式：
---   * supabase CLI：随迁移事务自动提交；
---   * Dashboard SQL Editor：整段执行（本文件不写显式事务）。
+-- 执行顺序（4 步）：
+--   1/4 p0/readonly_auth_otps_rls_acl.sql   只读核查并留证
+--   2/4 本文件                              止血：RLS + 权限收敛
+--   3/4 高危函数处置                        本轮不交付脚本，按安全评审单独执行
+--   4/4 p0/verify_auth_otps_lockdown.sql     anon/authenticated/service_role 复验
+--
+-- 事务说明（重要）：
+--   本文件带 BEGIN; / COMMIT;，面向 Supabase Dashboard → SQL Editor 整段单次执行。
+--   supabase CLI 的迁移运行器已经为每个迁移开启事务；若原样放进 migrations/，
+--   会出现 "there is already a transaction in progress"，且 COMMIT 会提前提交外层事务。
+--   CLI 场景请二选一：
+--     a) 生成不带事务行的副本再交给迁移流程：
+--        sed '/^BEGIN;$/d;/^COMMIT;$/d' 本文件 > /tmp/p0_no_tx.sql
+--     b) 先删掉本文件首行 BEGIN; 与末行 COMMIT; 再放入 migrations/。
+--   只读核查与复验脚本同样带显式事务，仅用于 SQL Editor / psql，不放进迁移目录。
 -- ============================================================
+
+BEGIN;
 
 -- ------------------------------------------------------------
 -- 0. 前置检查（fail-closed）：表必须存在
@@ -49,11 +64,14 @@ $p0_pre$;
 ALTER TABLE public.auth_otps ENABLE ROW LEVEL SECURITY;
 
 -- ------------------------------------------------------------
--- 2. 收回 anon / authenticated 的全部表权限
+-- 2. 收回 anon / authenticated 的表级 + 列级权限
 --    角色不存在时跳过（自建实例可能没有这两个角色），但会记录 NOTICE；
 --    Supabase 上两者必然存在，下面第 4 步的自检会强制校验。
+--    注意：表级 REVOKE ALL 不会收回列级授权，必须逐列再 REVOKE。
 -- ------------------------------------------------------------
 DO $p0_revoke$
+DECLARE
+  col record;
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON TABLE public.auth_otps FROM anon';
@@ -70,6 +88,22 @@ BEGIN
   -- 防御性：若历史环境把权限授给了 PUBLIC，也要收回，
   -- 否则 anon/authenticated 仍会通过 PUBLIC 继承到权限（自检会失败）。
   EXECUTE 'REVOKE ALL ON TABLE public.auth_otps FROM PUBLIC';
+
+  -- 列级授权（GRANT SELECT(col) ...）不会被表级 REVOKE 清除，逐列收回。
+  FOR col IN
+    SELECT column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'auth_otps'
+    ORDER BY ordinal_position
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+      EXECUTE format('REVOKE ALL (%I) ON TABLE public.auth_otps FROM anon', col.column_name);
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+      EXECUTE format('REVOKE ALL (%I) ON TABLE public.auth_otps FROM authenticated', col.column_name);
+    END IF;
+    EXECUTE format('REVOKE ALL (%I) ON TABLE public.auth_otps FROM PUBLIC', col.column_name);
+  END LOOP;
 END
 $p0_revoke$;
 
@@ -102,6 +136,8 @@ DO $p0_assert$
 DECLARE
   bad text[] := ARRAY[]::text[];
   p record;
+  col record;
+  rel regclass := to_regclass('public.auth_otps');
 BEGIN
   -- 4.1 RLS 必须开启
   IF NOT EXISTS (
@@ -112,49 +148,78 @@ BEGIN
       AND c.relkind = 'r'
       AND c.relrowsecurity
   ) THEN
-    bad := bad || 'RLS 未启用';
+    bad := array_append(bad, 'RLS 未启用');
   END IF;
 
-  -- 4.2 anon / authenticated 不得有任何表权限
+  -- 4.2 anon / authenticated 不得有任何表级权限
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    IF has_table_privilege('anon', 'public.auth_otps', 'SELECT')
-       OR has_table_privilege('anon', 'public.auth_otps', 'INSERT')
-       OR has_table_privilege('anon', 'public.auth_otps', 'UPDATE')
-       OR has_table_privilege('anon', 'public.auth_otps', 'DELETE') THEN
-      bad := bad || 'anon 仍有表权限';
+    IF has_table_privilege('anon', rel, 'SELECT')
+       OR has_table_privilege('anon', rel, 'INSERT')
+       OR has_table_privilege('anon', rel, 'UPDATE')
+       OR has_table_privilege('anon', rel, 'DELETE') THEN
+      bad := array_append(bad, 'anon 仍有表权限');
     END IF;
   END IF;
 
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    IF has_table_privilege('authenticated', 'public.auth_otps', 'SELECT')
-       OR has_table_privilege('authenticated', 'public.auth_otps', 'INSERT')
-       OR has_table_privilege('authenticated', 'public.auth_otps', 'UPDATE')
-       OR has_table_privilege('authenticated', 'public.auth_otps', 'DELETE') THEN
-      bad := bad || 'authenticated 仍有表权限';
+    IF has_table_privilege('authenticated', rel, 'SELECT')
+       OR has_table_privilege('authenticated', rel, 'INSERT')
+       OR has_table_privilege('authenticated', rel, 'UPDATE')
+       OR has_table_privilege('authenticated', rel, 'DELETE') THEN
+      bad := array_append(bad, 'authenticated 仍有表权限');
     END IF;
   END IF;
 
-  -- 4.3 service_role 必须能读能写
-  IF NOT has_table_privilege('service_role', 'public.auth_otps', 'SELECT') THEN
-    bad := bad || 'service_role 缺少 SELECT';
+  -- 4.3 anon / authenticated 不得有任何列级权限
+  --     列级权限只有 SELECT / INSERT / UPDATE / REFERENCES。
+  FOR col IN
+    SELECT column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'auth_otps'
+    ORDER BY ordinal_position
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+      IF has_column_privilege('anon', rel, col.column_name, 'SELECT')
+         OR has_column_privilege('anon', rel, col.column_name, 'INSERT')
+         OR has_column_privilege('anon', rel, col.column_name, 'UPDATE')
+         OR has_column_privilege('anon', rel, col.column_name, 'REFERENCES') THEN
+        bad := array_append(bad, format('anon 仍有列权限: %s', col.column_name));
+      END IF;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+      IF has_column_privilege('authenticated', rel, col.column_name, 'SELECT')
+         OR has_column_privilege('authenticated', rel, col.column_name, 'INSERT')
+         OR has_column_privilege('authenticated', rel, col.column_name, 'UPDATE')
+         OR has_column_privilege('authenticated', rel, col.column_name, 'REFERENCES') THEN
+        bad := array_append(bad, format('authenticated 仍有列权限: %s', col.column_name));
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- 4.4 service_role 必须能读能写
+  IF NOT has_table_privilege('service_role', rel, 'SELECT') THEN
+    bad := array_append(bad, 'service_role 缺少 SELECT');
   END IF;
-  IF NOT has_table_privilege('service_role', 'public.auth_otps', 'INSERT') THEN
-    bad := bad || 'service_role 缺少 INSERT';
+  IF NOT has_table_privilege('service_role', rel, 'INSERT') THEN
+    bad := array_append(bad, 'service_role 缺少 INSERT');
   END IF;
 
-  -- 4.4 必须零策略（RLS + 零策略 = 仅 BYPASSRLS 的 service_role 可访问）
+  -- 4.5 必须零策略（RLS + 零策略 = 仅 BYPASSRLS 的 service_role 可访问）
   FOR p IN
     SELECT policyname, roles
     FROM pg_policies
     WHERE schemaname = 'public' AND tablename = 'auth_otps'
   LOOP
-    bad := bad || format('存在策略 %s（roles=%s）', p.policyname, array_to_string(p.roles, ','));
+    bad := array_append(bad, format('存在策略 %s（roles=%s）', p.policyname, array_to_string(p.roles, ',')));
   END LOOP;
 
   IF array_length(bad, 1) > 0 THEN
     RAISE EXCEPTION 'P0 自检失败: %', array_to_string(bad, ' | ');
   END IF;
 
-  RAISE NOTICE 'P0 完成：auth_otps RLS 已启用、anon/authenticated 权限已收回、仅 service_role 可访问、零策略。';
+  RAISE NOTICE 'P0 完成：auth_otps RLS 已启用、anon/authenticated 表级+列级权限已收回、仅 service_role 可访问、零策略。';
 END
 $p0_assert$;
+
+COMMIT;
