@@ -137,6 +137,23 @@ describe('admissionScoreService.getByProvinceAndYear（#3 投档线主链路）'
     expect(logs()).toContain('[DEBUG][admissionScoreService] 获取海南2025年投档分数线完成，总记录数: 500');
     expect(console.error).toHaveBeenCalledWith('获取海南2025年投档分数线失败:', expect.anything());
   });
+
+  it('total 为 500 整数倍时，末页 416 按成功处理且不打 error 日志', async () => {
+    const rangeError = { code: 'PGRST103', message: 'Requested range not satisfiable' };
+    h.resolver = (call) => {
+      // 1000 条 = 500 × 2，第 3 次 range(1000, 1499) 越界，PostgREST 返回 416
+      if (call.index < 2) return { data: rows(call.range![0], 500), error: null };
+      return { data: null, error: rangeError };
+    };
+
+    const result = await admissionScoreService.getByProvinceAndYear('海南', 2025);
+
+    expect(result).toHaveLength(1000);
+    expect(h.calls).toHaveLength(3);
+    expect(h.calls[2].ops).toEqual(['select:*', 'eq:province=海南', 'eq:year=2025', 'order:id:asc', 'range:1000-1499']);
+    expect(console.error).not.toHaveBeenCalled();
+    expect(logs()).toContain('[DEBUG][admissionScoreService] 获取海南2025年投档分数线完成，总记录数: 1000');
+  });
 });
 
 describe('majorScoreService.getByProvince（#5 专业全量拉取）', () => {
