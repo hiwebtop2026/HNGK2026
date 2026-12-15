@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `baseline_metrics.sql` | 只读 SQL：逐年原始数、聚合组数、D/A、major 唯一键/漏行/排序稳定性 | **未执行**（无数据库凭据） |
 | `baseline_fetch.mjs` | 只读 REST 采集：#3 code 列表、#5 每页日志、D/A 复算、边界自检、脱敏 manifest | 自检/静态模式已执行；真实采集**未执行**（无凭据） |
-| `baseline_major_cache.test.ts` | mock 计数验证 #5「第二次调用零请求」与部分结果缓存缺陷 | **未执行**（缺 `node_modules`） |
+| `baseline_major_cache.test.ts` | mock 计数验证 #5「第二次调用零请求」与部分结果缓存缺陷 | **已执行 4/4 PASS**（`npm ci --ignore-scripts` 后） |
 | `baseline/static/static-summary.json` | `src/data/schoolData.ts` 静态数据摘要 | 已执行 |
 
 按严重程度排序的基线发现（仅记录，不改 RLS/算法/权重；标注归属）：
@@ -34,7 +34,7 @@
    - #5：非空部分数组被 `cacheService` 当成正常结果写入（`cacheService.ts:53-57, 133-136`），TTL 30 分钟（`:6`）。
    - #3：`loadSchoolData` 把聚合结果整体缓存（`supabaseDataLoader.ts:40-47`），某年请求中途失败时缓存的是部分专业组。
 3. **[P1]** **`majorScoreService.clearCache()` 漏清 `getByProvince` / `getBySchoolAndProvince`**（`majorScoreService.ts:365-375`）。数据导入后即使调用 clearCache，海南全省专业数据仍可能旧缓存 30 分钟。
-4. **[③ 契约]** **末页 416 是成功终止**：当 `total` 恰为 500 的整数倍，应用会多请求一页越界 Range；PostgREST 常返回 416，服务走 `error` 分支 `break`，因此会打 error(156/119) 后再打结束日志(173/137)，但数据是完整的。manifest 输出 `expectedTerminal416` 与 `terminalStatus`；**error 日志数量不作为失败判据**。
+4. **[③ 契约]** **末页 416 是成功终止**：当 `total` 恰为 500 的整数倍，应用会多请求一页越界 Range；PostgREST 常返回 416，服务走 `error` 分支 `break`，因此会打 error(156/119) 后再打结束日志(173/137)，但数据是完整的。manifest 输出 `expectedTerminal416` / `terminal416Matched` / `terminalStatus`，字段名与 dev B5 对齐；**error 日志数量不作为失败判据**。
 5. **[③ 指标]** **M = A**：`M` 取自 `loadFromAdmissionScores` 的返回值（`activeGroups.length`），因此 `M=A`、`G=M+D`、`K≤M`、`F≤M`；SQL 与脚本均按此校验。
 6. **[数据对比]** **静态数据不可直接比**：`schoolData.ts` 共 5262 条，2024 非空仅 432 条，且没有 `score2026` 字段；`province` 是院校所在地、`region` 才是招生省份，与数据库 `province` 语义不同。
 
@@ -67,7 +67,7 @@
 
 ### 1.3 聚合日志与精确公式（`src/utils/supabaseDataLoader.ts:72-225`）
 
-| 符号 | 日志原文 | 代码含义 | 精确公式 | dev smoke 字段 |
+| 符号 | 日志原文 | 代码含义 | 精确公式 | dev smoke B5 字段 |
 | --- | --- | --- | --- | --- |
 | M | `admission_scores表加载了 M 个院校专业组`（`:58`） | `admissionData.length`，即 `loadFromAdmissionScores` 的返回值 | **M = A**（返回的是 `activeGroups`） | `groups_active` |
 | K | `合并后共有 K 个院校专业组`（`:66`） | 二次键去重后的 Map size | `normalizeSchoolName(item.name) + '#' + (item.groupNumber || item.code)` 去重 | `groups_rekeyed`（smoke 需补充；无则从明细复算） |
@@ -75,6 +75,12 @@
 | D | `剔除X年未招生专业组: D 个`（`:217`） | 最近招生年无分数的组 | **D = G − A** | `groups_dropped`（= `groups_total - groups_active`） |
 | A | `保留在招专业组: A 个`（`:217`） | 最近招生年有分数的组 | **A = M** | `groups_active` |
 | F | `最近三年数据齐全的在招专业组`（`:222`） | 最近三年（≤latest 的最后 3 年）都有分数 | `recentYears.every(score !== null)` | `groups_full3y`（smoke 需补充；无则从明细复算） |
+
+**对齐版本**：dev smoke **B5**（`item3-smoke` 交付包；改造后分支 HEAD `ffc3ef9f7c35e1496104d08ffa86bdaa64f599f7`）。B5 包内未单独写 B5 SQL 的 commit，本表按该包版本记录；本基线为 `60a5c85` + 本轮未提交的基线脚本修改，改造前 main 基线为 `3b35852`。
+
+**B5 对齐注意**：B5 `baseline.sql` 已采用「组号不 trim」的新口径；但同包 `smoke.mjs::aggregateGroups`（约 `:362`）仍是 `String(r.group_number ?? '').trim() || ...`。若真实数据存在纯空白 `group_number`，`groups_total` 会与 B5 SQL 不一致，开发侧需同步修正后再作为 ③ 证据。本次只读基线以 B5 `baseline.sql` 为准。
+
+**B5 416 字段**：当前 B5 包 `smoke.mjs` 未实现 `expectedTerminal416`，整数倍末页的 416 会被 `resp.error` 记为 `stoppedBy=error` 并可能判 FAIL；本基线 manifest 已输出 `expectedTerminal416` / `terminal416Matched` / `terminalStatus`，开发 smoke 需按这三个字段名补齐后再对齐。
 
 恒等式：`G = M + D`，`A = M`，`K ≤ M`，`F ≤ M`。
 
@@ -85,7 +91,7 @@ dev smoke 最小契约：`groups_total` 必须是**剔除前**的 G，`groups_ac
 1. 逐年调用 `getByProvinceAndYear(province, year)`，年份顺序 `2023 → 2024 → 2025 → 2026`（`ADMISSION_YEARS`，`examYearConfig.ts:29`）。
 2. 丢弃 `!school_name || !score`（含 `score = 0`）、`province` 不匹配的行。
 3. 批次只放行 `本科普通批` 与别名 `本科批`（trim 后精确匹配）；其余计入 unknown 并忽略。
-4. 组号 `group_number || group_name.match(/\(\d+\)/)?.[0] || ''`（只认半角括号）。
+4. 组号 `group_number || group_name.match(/\(\d+\)/)?.[0] || ''`（只认半角括号；**不 trim**，空白组号原样保留）。
 5. 合并键 `normalizeSchoolName(school_name) + '#' + 组号`；`normalizeSchoolName` 删除所有半角/全角数字括号并 trim（`src/lib/schoolName.ts`）。
 6. 同键跨年：分数按年写入；元数据（code/name/groupNumber）只在「年份更大」时更新。**同一年内后行覆盖分数、但不覆盖元数据**（首行保留 code/name）。
 7. `latestYear` = 2023-2026 中 `scores.length > 0` 的最大年；全 0 回退 2025。
@@ -201,7 +207,7 @@ npx vitest run data-governance/p5-pagination/baseline_major_cache.test.ts
 3. 第 2 页出错返回 500 行部分数据，且部分结果被缓存、不重试（改造前缺陷，P1）。
 4. `clearCache()` 后仍命中 `getByProvince` 旧缓存（改造前缺口，P1）。
 
-> **本轮未执行**：当前环境缺 `node_modules`。`npm ci` 后补跑；若仍无法执行，在交接记录中保持“未执行”，不得写成通过。P1 项（3/4 条断言）不进入 ③ 门禁。
+> **本轮已执行**：`npm ci --ignore-scripts --no-audit --no-fund` 后 `npx vitest run data-governance/p5-pagination/baseline_major_cache.test.ts`，4/4 PASS。第 3/4 条断言记录的是改造前 P1 缺陷，不进入 ③ 门禁；改造后应更新断言。
 
 #3 的同类缓存闭包已有测试：`src/utils/supabaseDataLoader.test.ts:66-74`（首次 4 次调用，二次不再增加）。
 
@@ -314,6 +320,16 @@ diff -u pre/summary.md post/summary.md
 * 2023/2024/2025 任一年 `rawRows = 0`；2026 为 0 或 `2026 raw>0 且 valid=0`。
 * `major_scores` 总行数为 0。
 * 上述检查均带 `category=DATA_DEFECT`、`level=warn`，在 `manifest.checks` 中保留给 D0 汇总。
+
+### 4.1 PGlite 口径复核（已执行）
+
+- 版本：`@electric-sql/pglite@0.6.3`；仅本地 WASM Postgres，不连 Supabase、不替代 RLS/PostgREST 授权验证。
+- 全文件语法/兼容性：在空 schema 上整段执行 `baseline_metrics.sql`（含 `BEGIN ... READ ONLY`/`ROLLBACK`）返回 `SQL_EXEC_OK`；只证明 SQL 可解析执行，不代表真实数据结果。
+- Fixture：10 行 admission，覆盖 `group_number` 空串/NULL/纯空白、半角/全角学校括号、`group_name` 多个数字括号、`提前批`、`score=0`、2024/2025 跨年、2026 无效行。
+- 结果：`key_check PASS (10/10)`；`js_metrics = sql_metrics = {latestYear:2025, G:5, M:3, D:2, A:3, K:3, F:1}`。
+- 旧/新口径差异：对 `group_number=' '`、`group_name='乙大学（02）'` 的行，旧写法 `nullif(btrim(group_number),'')` 得到 `''`，新写法得到 `' '`，与 JS truthy 语义一致；若真实数据存在纯空白组号，旧 SQL 会改变 G/M/D。
+- 残差：JS `.trim()` 会去 Unicode 空白（含 U+3000），B5 SQL 的 `btrim(..., E' \t\n\r\f\v')` 不含 U+3000；本基线按 B5 口径，真实数据是否发生用 B5-2 的 `*_padded` 诊断。
+- 未覆盖：Supabase 的 anon/RLS、PostgREST 416、`Content-Range` 分页行为；这些仍需 3.3/3.5 的真实凭据执行。
 
 ## 5. 边界覆盖（不改库）
 
@@ -440,7 +456,7 @@ diff -u pre/summary.md post/summary.md
 | --- | --- | --- | --- |
 | `baseline_metrics.sql` Q0-Q12 | **未执行** | 环境无数据库凭据、无 `psql` | 3.2 |
 | `baseline_fetch.mjs --target both` | **未执行** | `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` 均未设置 | 3.3 |
-| `baseline_major_cache.test.ts` | **未执行** | `node_modules` 缺失 | `npm ci` 后 3.4 |
+| `baseline_major_cache.test.ts` | **已执行** | `npm ci` 后 4/4 PASS | 3.4 |
 | #8/#9 页面手工回归 | **未执行** | 需要浏览器与 Supabase 配置 | 3.7 |
 | 运行时缓存/日志观测 | **未执行** | 同上 | 3.5 |
 | `--self-test` | **已执行** | 无依赖 | 3.1，9/9 PASS |

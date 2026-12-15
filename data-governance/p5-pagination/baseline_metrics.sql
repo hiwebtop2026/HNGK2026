@@ -114,8 +114,9 @@ ORDER BY year, row_count DESC, batch_label;
 -- Q3. admission_scores 逐年「应用键」专业组数（聚合后专业组数的逐年版本）
 -- 应用键：normalizeSchoolName(school_name) || '#' ||
 --         COALESCE(NULLIF(group_number,''),
---                  substring(group_name from '\(\d+\)'), '')
--- 归一：去掉所有半角/全角数字括号并 trim（src/lib/schoolName.ts）。
+--                  (regexp_match(coalesce(group_name,''),'\([0-9]+\)'))[1], '')
+-- 组号：不做 btrim，保持前端 truthy 语义（空白 group_number 仍原样使用）。
+-- 归一：两次 regexp_replace（半角/全角数字括号）+ trim，与 src/lib/schoolName.ts 同构。
 -- 期望：valid_rows <= raw_rows；groups <= valid_rows；dup_key_rows 记录同年同键重复。
 -- 失败判据：
 --   * groups > valid_rows → 计算错误；
@@ -133,16 +134,17 @@ WITH prepared AS (
     a.score,
     btrim(
       regexp_replace(
-        regexp_replace(a.school_name, '\(\d+\)', '', 'g'),
-        '（\d+）', '', 'g'
-      )
+        regexp_replace(a.school_name, '\([0-9]+\)', '', 'g'),
+        '（[0-9]+）', '', 'g'
+      ),
+      E' \t\n\r\f\v'
     ) AS norm_school,
     COALESCE(
       NULLIF(a.group_number, ''),
-      substring(a.group_name from '\(\d+\)'),
+      (regexp_match(COALESCE(a.group_name, ''), '\([0-9]+\)'))[1],
       ''
     ) AS group_number_effective,
-    (btrim(COALESCE(a.batch_type, '')) IN ('本科普通批', '本科批')) AS canonical_batch
+    (btrim(COALESCE(a.batch_type, ''), E' \t\n\r\f\v') IN ('本科普通批', '本科批')) AS canonical_batch
   FROM admission_scores a
   WHERE a.province = '海南'
     AND a.year BETWEEN 2023 AND 2026
@@ -206,16 +208,17 @@ WITH prepared AS (
     a.score,
     btrim(
       regexp_replace(
-        regexp_replace(a.school_name, '\(\d+\)', '', 'g'),
-        '（\d+）', '', 'g'
-      )
+        regexp_replace(a.school_name, '\([0-9]+\)', '', 'g'),
+        '（[0-9]+）', '', 'g'
+      ),
+      E' \t\n\r\f\v'
     ) AS norm_school,
     COALESCE(
       NULLIF(a.group_number, ''),
-      substring(a.group_name from '\(\d+\)'),
+      (regexp_match(COALESCE(a.group_name, ''), '\([0-9]+\)'))[1],
       ''
     ) AS group_number_effective,
-    (btrim(COALESCE(a.batch_type, '')) IN ('本科普通批', '本科批')) AS canonical_batch
+    (btrim(COALESCE(a.batch_type, ''), E' \t\n\r\f\v') IN ('本科普通批', '本科批')) AS canonical_batch
   FROM admission_scores a
   WHERE a.province = '海南'
     AND a.year BETWEEN 2023 AND 2026
@@ -271,15 +274,16 @@ k AS (
     btrim(
       regexp_replace(
         regexp_replace(
-          COALESCE(NULLIF(btrim(lm.group_name), ''), lm.school_name),
-          '\(\d+\)', '', 'g'
+          COALESCE(NULLIF(lm.group_name, ''), lm.school_name),
+          '\([0-9]+\)', '', 'g'
         ),
-        '（\d+）', '', 'g'
-      )
+        '（[0-9]+）', '', 'g'
+      ),
+      E' \t\n\r\f\v'
     )
     || '#' || COALESCE(
       NULLIF(lm.group_number_effective, ''),
-      NULLIF(btrim(lm.group_code), ''),
+      NULLIF(lm.group_code, ''),
       lm.app_key
     )
   ) AS k_groups
@@ -495,9 +499,10 @@ WITH admission_schools AS (
     year,
     btrim(
       regexp_replace(
-        regexp_replace(school_name, '\(\d+\)', '', 'g'),
-        '（\d+）', '', 'g'
-      )
+        regexp_replace(school_name, '\([0-9]+\)', '', 'g'),
+        '（[0-9]+）', '', 'g'
+      ),
+      E' \t\n\r\f\v'
     ) AS school_key
   FROM admission_scores
   WHERE province = '海南'
@@ -505,16 +510,17 @@ WITH admission_schools AS (
     AND COALESCE(school_name, '') <> ''
     AND score IS NOT NULL
     AND score <> 0
-    AND btrim(COALESCE(batch_type, '')) IN ('本科普通批', '本科批')
+    AND btrim(COALESCE(batch_type, ''), E' \t\n\r\f\v') IN ('本科普通批', '本科批')
 ),
 major_schools AS (
   SELECT DISTINCT
     year,
     btrim(
       regexp_replace(
-        regexp_replace(school_name, '\(\d+\)', '', 'g'),
-        '（\d+）', '', 'g'
-      )
+        regexp_replace(school_name, '\([0-9]+\)', '', 'g'),
+        '（[0-9]+）', '', 'g'
+      ),
+      E' \t\n\r\f\v'
     ) AS school_key
   FROM major_scores
   WHERE province = '海南'
@@ -569,13 +575,14 @@ WITH normalized AS (
     year,
     btrim(
       regexp_replace(
-        regexp_replace(school_name, '\(\d+\)', '', 'g'),
-        '（\d+）', '', 'g'
-      )
+        regexp_replace(school_name, '\([0-9]+\)', '', 'g'),
+        '（[0-9]+）', '', 'g'
+      ),
+      E' \t\n\r\f\v'
     ) AS school_key,
     COALESCE(
       NULLIF(group_number, ''),
-      substring(group_name from '\(\d+\)'),
+      (regexp_match(COALESCE(group_name, ''), '\([0-9]+\)'))[1],
       ''
     ) AS group_number_effective,
     group_code

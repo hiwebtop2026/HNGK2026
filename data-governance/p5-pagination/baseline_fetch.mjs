@@ -58,6 +58,8 @@ function normalizeBatchType(rawBatchType) {
   return BATCH_ALIASES.has(key) ? CANONICAL_BATCH : null;
 }
 
+// 与 supabaseDataLoader.ts:117-119 逐字对齐：group_number 走 JS truthy，
+// 只有 null/undefined/'' 才回退；纯空白组号原样保留（不要 trim）。
 function effectiveGroupNumber(row) {
   return (
     row.group_number ||
@@ -1096,6 +1098,14 @@ async function main() {
         errorLogCountIsFailure: false,
       },
       metrics: 'M = A；G = M + D；K <= M；F <= M',
+      devSmoke: {
+        version: 'B5',
+        branchHead: 'ffc3ef9f7c35e1496104d08ffa86bdaa64f599f7',
+        note:
+          'B5 baseline.sql 已采用 group_number 不 trim 口径；smoke.mjs::aggregateGroups 仍 trim，' +
+          '且 smoke.mjs 未实现 expectedTerminal416；若真实数据有纯空白 group_number 或整数倍末页，' +
+          'groups_total / 416 判定可能与 B5 SQL 不一致，需开发侧修正后作为 ③ 证据',
+      },
       devSmokeFields: {
         groups_total: 'G（跨年合并、剔除前）',
         groups_active: 'A = M（最近招生年在招）',
