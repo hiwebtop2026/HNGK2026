@@ -7,7 +7,7 @@
 //       成功响应不含邮箱、canonical 昵称。
 // 文件名刻意用 `_test.ts`，避免被 vitest 的 *.test.ts 收集。
 
-import { createHandler, type HandlerDeps } from './index.ts';
+import { createHandler, registerServe, type HandlerDeps } from './index.ts';
 import { sha256Hex, shortHash } from './http.ts';
 import type { FetchLike } from './http.ts';
 
@@ -366,4 +366,321 @@ Deno.test('GoTrue 5xx：502 UPSTREAM_ERROR', async () => {
   assertEqual(response.status, 502, '状态码');
   const body = await response.json() as { code?: string };
   assertEqual(body.code, 'UPSTREAM_ERROR', '错误码');
+});
+
+// ------------------------------------------------------------
+// 超时（单点 5s）+ 请求级总兜底（15s）+ 配置 fail-fast
+// mock fetch 永不 resolve，验证「不会挂住整个请求」
+// ------------------------------------------------------------
+function stubFetch(plan: { rate?: 'hang'; rpc?: 'hang'; gotrue?: 'hang' }): {
+  impl: FetchLike;
+  calls: string[];
+  signals: boolean[];
+} {
+  const calls: string[] = [];
+  const signals: boolean[] = [];
+  const impl: FetchLike = (input, init) => {
+    const url = String(input);
+    calls.push(url);
+    // 记录是否带超时信号（统一入口的证伪点：裸 fetch 不会带 signal）
+    signals.push(init?.signal !== null && init?.signal !== undefined);
+    // 永不 resolve、也不理会 abort：模拟连接半开（正是线上现象）
+    const hang = new Promise<Response>(() => {});
+
+    if (url.includes('/rest/v1/auth_login_attempts')) {
+      if (plan.rate === 'hang') return hang;
+      return Promise.resolve(
+        new Response('[]', {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-range': '0-0/0' },
+        }),
+      );
+    }
+    if (url.includes('/rpc/resolve_email_by_nickname')) {
+      if (plan.rpc === 'hang') return hang;
+      return Promise.resolve(
+        new Response(JSON.stringify('someone@example.com'), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    if (url.includes('/auth/v1/token')) {
+      if (plan.gotrue === 'hang') return hang;
+      return Promise.resolve(
+        new Response(JSON.stringify(SUCCESS_GOTRUE_BODY), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    if (url.includes('/rest/v1/profiles')) {
+      return Promise.resolve(
+        new Response(JSON.stringify([{ nickname: '规范昵称' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    return Promise.resolve(new Response('{}', { status: 404 }));
+  };
+  return { impl, calls, signals };
+}
+
+function handlerWith(
+  fetchImpl: FetchLike,
+  extra: Partial<HandlerDeps> = {},
+  env: Record<string, string> = BASE_ENV,
+) {
+  return createHandler({
+    fetch: fetchImpl,
+    now: () => 0,
+    wallNow: () => Date.parse('2026-12-16T00:00:00.000Z'),
+    sleep: () => Promise.resolve(),
+    env: (key: string) => env[key],
+    log: () => {},
+    random: () => 1,
+    requestId: () => 'timeout-test',
+    totalTimeoutMs: 0,
+    ...extra,
+  });
+}
+
+Deno.test('超时：RPC 挂住 → 504 UPSTREAM_TIMEOUT（带 CORS 与 no-store）', async () => {
+  const { impl } = stubFetch({ rpc: 'hang' });
+  const handler = handlerWith(impl, { fetchTimeoutMs: 20 });
+
+  const response = await handler(loginRequest({ nickname: '小明', password: 'Passw0rd' }));
+  const body = (await response.json()) as { success: boolean; code: string };
+
+  assertEqual(response.status, 504, 'RPC 超时应返回 504');
+  assertEqual(body.code, 'UPSTREAM_TIMEOUT', '错误码应为 UPSTREAM_TIMEOUT');
+  assertEqual(
+    response.headers.get('access-control-allow-origin'),
+    'https://hiwebtop2026.github.io',
+    '504 仍须带 ACAO',
+  );
+  assertEqual(response.headers.get('cache-control'), 'no-store', '504 仍须 no-store');
+});
+
+Deno.test('超时：限频表读写挂住 → 504（fail-closed 但不挂整请求）', async () => {
+  const { impl } = stubFetch({ rate: 'hang' });
+  const handler = handlerWith(impl, { fetchTimeoutMs: 20 });
+
+  const response = await handler(loginRequest({ nickname: '小明', password: 'Passw0rd' }));
+  const body = (await response.json()) as { code: string; error: string };
+
+  assertEqual(response.status, 504, '限频存储超时应返回 504');
+  assertEqual(body.code, 'UPSTREAM_TIMEOUT', '错误码应为 UPSTREAM_TIMEOUT');
+});
+
+Deno.test('超时：GoTrue 挂住 → 502 UPSTREAM_ERROR（不泄露账号是否存在）', async () => {
+  const { impl } = stubFetch({ gotrue: 'hang' });
+  const handler = handlerWith(impl, { fetchTimeoutMs: 20 });
+
+  const response = await handler(loginRequest({ nickname: '小明', password: 'Passw0rd' }));
+  const body = (await response.json()) as { code: string; error: string };
+
+  assertEqual(response.status, 502, 'GoTrue 超时应返回 502');
+  assertEqual(body.code, 'UPSTREAM_ERROR', '错误码应为 UPSTREAM_ERROR');
+  assertEqual(body.error, '登录服务暂不可用，请稍后再试', '文案须与契约一致');
+});
+
+Deno.test('总兜底：单点未超时但总时长超过 15s 阈值 → 504 UPSTREAM_TIMEOUT', async () => {
+  const { impl } = stubFetch({ rpc: 'hang' });
+  // 单点超时设得比总兜底大，确保是「总闸」先触发
+  const handler = handlerWith(impl, { fetchTimeoutMs: 5000, totalTimeoutMs: 30 });
+
+  const began = performance.now();
+  const response = await handler(loginRequest({ nickname: '小明', password: 'Passw0rd' }));
+  const elapsed = performance.now() - began;
+  const body = (await response.json()) as { code: string };
+
+  assertEqual(response.status, 504, '总兜底应返回 504');
+  assertEqual(body.code, 'UPSTREAM_TIMEOUT', '总兜底错误码应为 UPSTREAM_TIMEOUT');
+  assert(elapsed < 1000, `总兜底应在阈值附近返回，实际 ${Math.round(elapsed)}ms`);
+  assertEqual(
+    response.headers.get('access-control-allow-origin'),
+    'https://hiwebtop2026.github.io',
+    '总兜底 504 仍须带 ACAO',
+  );
+  assertEqual(response.headers.get('cache-control'), 'no-store', '总兜底 504 仍须 no-store');
+});
+
+Deno.test('配置 fail-fast：缺 SUPABASE_URL / SERVICE_ROLE_KEY → 500 INTERNAL 且零网络调用', async () => {
+  const { impl, calls } = stubFetch({});
+  const handler = handlerWith(impl, { fetchTimeoutMs: 20 }, {
+    ALLOWED_ORIGINS: 'https://hiwebtop2026.github.io',
+  });
+
+  const response = await handler(loginRequest({ nickname: '小明', password: 'Passw0rd' }));
+  const body = (await response.json()) as { code: string };
+
+  assertEqual(response.status, 500, '缺配置应返回 500');
+  assertEqual(body.code, 'INTERNAL', '错误码应为 INTERNAL');
+  assertEqual(calls.length, 0, '缺配置时不得发出任何网络请求（否则会打到空 URL 挂住）');
+});
+
+// ------------------------------------------------------------
+// 诊断可观测性（546 排查）：健康检查、入口日志、统一超时入口、空 body 快速失败
+// ------------------------------------------------------------
+Deno.test('健康检查：GET 直接 200（带 CORS、no-store、build 标记）', async () => {
+  const { impl, calls } = stubFetch({});
+  const logs: string[] = [];
+  const handler = handlerWith(impl, { log: (line: string) => logs.push(line) });
+
+  const response = await handler(
+    new Request('https://p.supabase.co/functions/v1/nickname-login', {
+      method: 'GET',
+      headers: { origin: 'https://hiwebtop2026.github.io' },
+    }),
+  );
+  const body = (await response.json()) as { status: string; build: string };
+
+  assertEqual(response.status, 200, 'GET 健康检查应 200');
+  assertEqual(body.status, 'ok', '健康检查应为 ok');
+  assertEqual(body.build, 'v3-diagnostics', '应回带构建标记');
+  assertEqual(
+    response.headers.get('access-control-allow-origin'),
+    'https://hiwebtop2026.github.io',
+    '健康检查须带 ACAO',
+  );
+  assertEqual(response.headers.get('cache-control'), 'no-store', '健康检查须 no-store');
+  assertEqual(calls.length, 0, '健康检查不得发起任何上游调用');
+  assert(logs.some((line) => line.startsWith('ENTRY GET ')), '应有 ENTRY 日志');
+  assert(logs.some((line) => line.includes('HEALTH 200')), '应有 HEALTH 200 日志');
+  assert(logs.some((line) => line.includes('build=v3-diagnostics')), 'HEALTH 日志应含 build');
+});
+
+Deno.test('入口日志：POST 请求带上 ENTRY 与 requestId', async () => {
+  const { impl } = stubFetch({});
+  const logs: string[] = [];
+  const handler = handlerWith(impl, { log: (line: string) => logs.push(line) });
+
+  await handler(loginRequest({ nickname: '小明', password: 'Passw0rd' }));
+
+  const entry = logs.find((line) => line.startsWith('ENTRY POST '));
+  assert(entry !== undefined, '应有 ENTRY POST 日志');
+  assert(entry!.includes('/functions/v1/nickname-login'), 'ENTRY 应含 pathname');
+  assert(entry!.includes('request_id=timeout-test'), 'ENTRY 应含 requestId');
+  assert(entry!.includes('build=v3-diagnostics'), 'ENTRY 应含构建标记');
+});
+
+Deno.test('所有上游调用都经统一超时入口（每个请求都带 AbortSignal）', async () => {
+  const { impl, signals, calls } = stubFetch({});
+  const handler = handlerWith(impl, { fetchTimeoutMs: 50 });
+
+  await handler(loginRequest({ nickname: '小明', password: 'Passw0rd' }));
+
+  assert(calls.length > 0, '应至少调用一次上游');
+  assertEqual(signals.length, calls.length, 'signal 记录数应与调用数一致');
+  assert(signals.every(Boolean), '每次上游调用都必须带超时 signal（禁止裸 fetch）');
+});
+
+Deno.test('空 body 快速失败：content-length=0 直接 400，不进入 req.text()', async () => {
+  const { impl, calls } = stubFetch({});
+  const handler = handlerWith(impl, { fetchTimeoutMs: 50 });
+
+  const request = new Request('https://p.supabase.co/functions/v1/nickname-login', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'content-length': '0',
+      origin: 'https://hiwebtop2026.github.io',
+    },
+    body: '',
+  });
+  const response = await handler(request);
+  const body = (await response.json()) as { code: string };
+
+  assertEqual(response.status, 400, '空 body 应 400');
+  assertEqual(body.code, 'INVALID_BODY', '错误码应为 INVALID_BODY');
+  assertEqual(calls.length, 0, '快速失败不得发起上游调用');
+});
+
+Deno.test('模块无加载期网络副作用：全局 fetch 抛错时构造与健康检查仍正常', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = ((input: string | URL | Request) => {
+    calls.push(String(input));
+    throw new Error('加载期/健康检查不得发起网络请求');
+  }) as typeof fetch;
+
+  try {
+    // 本文件顶层已 import 过 index.ts，能走到这里说明模块加载未被顶层 await/网络阻塞；
+    // 这里再验证「构造 handler + 健康检查」不触碰全局 fetch。
+    const handler = createHandler({
+      env: (key: string) => BASE_ENV[key],
+      log: () => {},
+      requestId: () => 'boot-test',
+    });
+    const response = await handler(
+      new Request('https://p.supabase.co/functions/v1/nickname-login', { method: 'GET' }),
+    );
+    assertEqual(response.status, 200, '健康检查应 200');
+    assertEqual(calls.length, 0, '构造与健康检查不得调用全局 fetch');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+Deno.test('总兜底：body 永远读不完（req.text 不 settle）→ 仍 504 UPSTREAM_TIMEOUT', async () => {
+  const { impl, calls } = stubFetch({});
+  const handler = handlerWith(impl, { fetchTimeoutMs: 5000, totalTimeoutMs: 40 });
+
+  // 永不 enqueue、永不 close 的请求体：模拟上游/客户端把 body 挂住
+  const body = new ReadableStream<Uint8Array>({ start() {} });
+  const request = new Request('https://p.supabase.co/functions/v1/nickname-login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: 'https://hiwebtop2026.github.io' },
+    body,
+    duplex: 'half',
+  } as unknown as RequestInit);
+
+  const began = performance.now();
+  const response = await handler(request);
+  const elapsed = performance.now() - began;
+  const payload = (await response.json()) as { code: string };
+
+  assertEqual(response.status, 504, 'body 卡住时总兜底应 504');
+  assertEqual(payload.code, 'UPSTREAM_TIMEOUT', '应为 UPSTREAM_TIMEOUT 而非网关 546');
+  assert(elapsed < 1000, `应在总兜底阈值附近返回，实际 ${Math.round(elapsed)}ms`);
+  assertEqual(
+    response.headers.get('access-control-allow-origin'),
+    'https://hiwebtop2026.github.io',
+    '仍须带 ACAO',
+  );
+  assertEqual(response.headers.get('cache-control'), 'no-store', '仍须 no-store');
+  assertEqual(calls.length, 0, '不应发起任何上游调用');
+});
+
+Deno.test('SERVE_REGISTERED：stub Deno.serve 必须被调用并打印哨兵', () => {
+  const logs: string[] = [];
+  const served: Array<(req: Request) => Promise<Response>> = [];
+
+  const ok = registerServe(
+    { serve: (h: (req: Request) => Promise<Response>) => { served.push(h); } },
+    createHandler({ env: (key: string) => BASE_ENV[key], log: () => {} }),
+    (line: string) => logs.push(line),
+  );
+
+  assertEqual(ok, true, 'registerServe 应返回 true');
+  assertEqual(served.length, 1, 'Deno.serve 应被调用一次');
+  assert(logs.includes('SERVE_REGISTERED'), '应打印 SERVE_REGISTERED');
+  assertEqual(typeof served[0], 'function', '注册的应是可调用 handler');
+});
+
+Deno.test('SERVE_MISSING：运行时没有 Deno.serve 时明确报错而不是静默', () => {
+  const logs: string[] = [];
+  const ok = registerServe(undefined, createHandler({ log: () => {} }), (line: string) => logs.push(line));
+
+  assertEqual(ok, false, '缺少 serve 应返回 false');
+  assert(logs.includes('SERVE_MISSING'), '应打印 SERVE_MISSING');
+});
+
+Deno.test('EF_SOURCE_LINES 与 EF_BUILD 已导出（便于核对粘贴是否截断）', async () => {
+  const mod = await import('./index.ts');
+  assertEqual(mod.EF_BUILD, 'v3-diagnostics', 'EF_BUILD 应为 v3-diagnostics');
+  assert(mod.EF_SOURCE_LINES > 600, `EF_SOURCE_LINES 应为真实行数，实际 ${mod.EF_SOURCE_LINES}`);
+  assertEqual(mod.EF_SOURCE_LINES, 745, 'EF_SOURCE_LINES 应与 index.ts 实际行数一致（745）');
 });

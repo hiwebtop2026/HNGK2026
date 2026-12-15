@@ -13,6 +13,66 @@ import { readTrustedClientIpHeaders } from './config.ts';
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 // ------------------------------------------------------------
+// 超时（唯一网络出口）
+// ------------------------------------------------------------
+/** 单次上游调用超时（毫秒） */
+export const DEFAULT_FETCH_TIMEOUT_MS = 5000;
+/** 请求级总兜底（毫秒） */
+export const DEFAULT_TOTAL_TIMEOUT_MS = 15000;
+
+export class FetchTimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(label: string, timeoutMs: number) {
+    super(`fetch timeout after ${timeoutMs}ms: ${label}`);
+    this.name = 'FetchTimeoutError';
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+export function isFetchTimeoutError(error: unknown): boolean {
+  return error instanceof FetchTimeoutError ||
+    (typeof error === 'object' && error !== null && (error as { name?: string }).name === 'TimeoutError');
+}
+
+/**
+ * 给任意 fetch 实现套上统一超时。
+ *
+ * 为什么不用裸 `AbortSignal.timeout()` 单打：某些运行环境/代理下 abort 不保证立刻 reject
+ * （连接停在半开状态时尤其明显），会出现「请求进函数后永远挂住、日志停在 booted」。
+ * 因此双保险：AbortController 主动 abort + 独立的超时 reject 参与 race，
+ * 保证一定在 `timeoutMs` 后以 FetchTimeoutError 结束。
+ */
+export function createTimeoutFetch(base: FetchLike, timeoutMs: number = DEFAULT_FETCH_TIMEOUT_MS): FetchLike {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new TypeError(`invalid fetch timeout: ${timeoutMs}`);
+  }
+  return (input, init) => {
+    const controller = new AbortController();
+    const externalSignal = init?.signal ?? null;
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort();
+      else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new FetchTimeoutError(String(input), timeoutMs));
+      }, timeoutMs);
+    });
+
+    const requestPromise = base(input, { ...init, signal: controller.signal });
+    return Promise.race([requestPromise, timeoutPromise]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    });
+  };
+}
+
+// ------------------------------------------------------------
 // 哈希（日志脱敏与限频桶键共用）
 // ------------------------------------------------------------
 export async function sha256Hex(input: string): Promise<string> {
