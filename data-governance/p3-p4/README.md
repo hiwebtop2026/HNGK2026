@@ -45,6 +45,8 @@
 
 时间戳顺序即 CLI 执行顺序。**P3 必须排在 RLS 之前**，否则 fail-fast 前置检查会因缺表中断。
 
+> 🔴 **P3 未生成前不要执行第 5 步 P0**（P0 不建表，缺表会直接失败）；详见 §8.2。
+
 ### 2.2 已有环境（已执行过 `20261215000000`）
 
 ```text
@@ -123,7 +125,7 @@ SUPABASE_DB_URL='postgresql://postgres.<ref>:<password>@<host>:5432/postgres' \
 | v1（无 `province`）上执行 v2 | 报错 `cannot change name of view column "school_name" to "province"` |
 | `CREATE OR REPLACE VIEW ... WITH (security_invoker = true)` | 成功，`reloptions = security_invoker=true` |
 
-因此：**重跑 `supabase_add_province.sql` 或 `create_score_distribution.sql` 会静默把 `security_invoker` 清掉**；P4 迁移必须在每条视图 DDL 上显式带 `WITH (security_invoker = true)`，并用 `ALTER VIEW ... SET (...)` + 迁移内自检兜底。
+因此：**重跑 `supabase_add_province.sql` 或 `create_score_distribution.sql` 会静默把 `security_invoker` 清掉**；P4 迁移必须在每条视图 DDL 上显式带 `WITH (security_invoker = true)`，并用 `ALTER VIEW ... SET (...)` + 迁移内自检兜底。当前自检已覆盖**三个视图**的 `security_invoker` 与 `province`（`admission_score_stats` / `group_score_changes` / `score_distribution_stats`）。
 
 ### 5.2 根目录脚本视图段归档清单
 
@@ -149,7 +151,8 @@ SUPABASE_DB_URL='postgresql://postgres.<ref>:<password>@<host>:5432/postgres' \
 2. 现网三个视图当前是否真的带 `security_invoker`（PostgREST 读不到 `pg_class.reloptions`；需 `verify_rls.sql` 在库侧执行）；
 3. 现网各表 `relrowsecurity` 的真实值；
 4. Supabase 服务端精确小版本（本文用 PostgreSQL 16.4 行为验证；15+ 均支持 `security_invoker`）；
-5. `volunteer_plans` 历史上是否短暂存在过（404 不能 100% 排除权限原因）——已决定删除，不再追查结构。
+5. `volunteer_plans` 历史上是否短暂存在过（404 不能 100% 排除权限原因）——已决定删除，不再追查结构；
+6. 三张基表（`admission_scores` / `major_scores` / `score_distribution`）的 anon SELECT 策略是否齐全——PostgREST 匿名探测读不到 `pg_policies`，也不能证明行级覆盖完整，必须在库侧按 §8.1 核查。
 
 补齐方式：在具备 `SUPABASE_DB_URL` 的环境执行 P3 生成脚本，并运行 `supabase/verify_rls.sql`。
 
@@ -165,3 +168,62 @@ SUPABASE_DB_URL='postgresql://postgres.<ref>:<password>@<host>:5432/postgres' \
 1. git apply data-governance/p3-p4/p3/volunteer_plans_dead_code.diff
 2. git apply data-governance/p3-p4/p3/rls_single_source_fail_fast.diff
 ```
+
+## 8. 部署前置检查与验收清单
+
+### 8.1 P4 前置：三张基表的 anon 读权限与策略
+
+P4 会把三个视图改为 `security_invoker=true`，视图开始继承基表 RLS。执行 P4 前，必须在**目标库**用只读 SQL 确认（Supabase 固定有 `anon` 角色；自建实例请替换为实际匿名角色）：
+
+```sql
+SELECT 'admission_scores' AS table_name,
+       has_table_privilege('anon', 'public.admission_scores', 'SELECT') AS anon_select
+UNION ALL
+SELECT 'major_scores',
+       has_table_privilege('anon', 'public.major_scores', 'SELECT')
+UNION ALL
+SELECT 'score_distribution',
+       has_table_privilege('anon', 'public.score_distribution', 'SELECT');
+
+SELECT tablename, policyname, cmd, roles
+FROM pg_policies
+WHERE schemaname = 'public'
+  AND tablename IN ('admission_scores', 'major_scores', 'score_distribution')
+ORDER BY tablename, policyname;
+```
+
+通过标准：
+
+- 三行 `anon_select` 全部为 `true`；
+- `pg_policies` 中三张表**各至少一条** `cmd` 为 `SELECT` 或 `ALL`、且 `roles` 含 `anon`（或 `{public}`）的策略。
+
+不满足时：**先补策略，再执行 P4**。否则 `security_invoker=true` 生效后，公开页会返回空结果或 `42501 permission denied`。
+
+> ⚠️ 这条不能只靠匿名只读探测推断：anon 能读到几行可能只是部分策略/部分列，且 PostgREST 暴露不了 `pg_policies`。必须以库侧查询为准。
+
+### 8.2 执行顺序与硬性禁止项
+
+> 🔴 **P3 未生成前不要执行 P0。** P0 不建表，`auth_otps` 不存在时会直接 `RAISE EXCEPTION`，让整批迁移失败；正确顺序是 P3 建表 → RLS → P4 → P0。若决定退役 `auth_otps`，删除 P0 而不是跳过。
+>
+> 🔴 **P4 必须先在可连库的 staging 验证，不能直接上生产。** 用 fresh（按仓库脚本全新建）/ 旧版（执行过 `supabase_admission_scores.sql`）/ 现网（执行过 `supabase_add_province.sql`）三种起始状态各跑两遍，确认第二遍幂等、无 `cannot drop columns` / `cannot change name`、三视图 `reloptions` 均含 `security_invoker=true`。
+>
+> 🔴 **PGlite 不能替代 Supabase 的 RLS/授权行为验证。** PGlite 只验证了 SQL 语法、`CREATE OR REPLACE VIEW` 的 reloptions 语义和幂等性；它没有 Supabase 的 `anon`/`authenticated`/`service_role` 角色体系、默认 GRANT、PostgREST 暴露面与真实策略数据。P4 涉及的 `security_invoker` 实际读行为必须在 staging 用 anon key 做端到端查询验证（本仓库当前环境不具备该连接）。
+
+推荐部署顺序：
+
+```text
+0. 库侧执行 §8.1 前置检查（缺策略先补）
+1. staging：fresh / 旧版 / 现网 三态各跑两遍 P4
+2. staging：anon 端到端查询三个视图（非空、无 42501）
+3. 生产低峰：P4（DROP/CREATE 有短暂排他锁）→ 复跑 supabase/verify_rls.sql
+4. 确认 P3 已生成后再执行 P0
+```
+
+### 8.3 验收清单
+
+- [ ] §8.1 三表 `anon_select=true`，且各有一条 anon SELECT 策略
+- [ ] P4 在 staging 三态 × 两遍全部通过
+- [ ] 三个视图 `reloptions` 均含 `security_invoker=true`
+- [ ] 三个视图均含 `province` 列（P4 迁移自检已覆盖全部三个）
+- [ ] anon 查询三视图非空、无 42501
+- [ ] P3 生成并应用后，P0 自检通过（anon/authenticated 表级+列级权限均为 false）

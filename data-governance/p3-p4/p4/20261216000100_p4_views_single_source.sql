@@ -246,6 +246,7 @@ DECLARE
   ];
 BEGIN
   FOREACH v IN ARRAY views LOOP
+    -- security_invoker 必须显式存在（重跑旧脚本会静默清空 reloptions）
     IF NOT EXISTS (
       SELECT 1
       FROM pg_class c
@@ -254,27 +255,19 @@ BEGIN
         AND c.relkind = 'v'
         AND COALESCE(array_to_string(c.reloptions, ','), '') LIKE '%security_invoker=true%'
     ) THEN
-      bad := bad || format('%s(security_invoker)', v);
+      bad := array_append(bad, format('%s(security_invoker)', v));
+    END IF;
+
+    -- 三个视图都必须含 province（唯一版本身份标识）
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = v
+        AND column_name = 'province'
+    ) THEN
+      bad := array_append(bad, format('%s(province)', v));
     END IF;
   END LOOP;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'public'
-      AND table_name = 'admission_score_stats'
-      AND column_name = 'province'
-  ) THEN
-    bad := bad || 'admission_score_stats(province)';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'public'
-      AND table_name = 'group_score_changes'
-      AND column_name = 'province'
-  ) THEN
-    bad := bad || 'group_score_changes(province)';
-  END IF;
 
   IF array_length(bad, 1) > 0 THEN
     RAISE EXCEPTION 'P4 自检失败: %', array_to_string(bad, ', ');

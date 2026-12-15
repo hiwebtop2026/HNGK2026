@@ -116,6 +116,7 @@ state v2（现网含 province） first run OK   second run OK
 - `group_score_changes` 首列为 `province`，共 10 列；
 - `score_distribution_stats` 6 列；
 - 三个视图 `reloptions = security_invoker=true`；
+- 迁移自检已扩展为逐视图校验 `security_invoker` 与 `province`（3 个视图全覆盖）；
 - `anon` / `authenticated` 均有 `SELECT`。
 
 依赖保护：
