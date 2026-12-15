@@ -83,6 +83,7 @@
 **交互**：受限动作触发**就地登录弹层**，登录后继续原动作，保留筛选、分数与滚动位置（不回首页重填）。
 
 **已确认**：专业分数页、分析页改为公开只读；生成/保存/导出/按我的分数评估触发**就地登录**，并保留 `returnTo`（含筛选与滚动位置），登录后继续原动作。
+**RLS 前置**：公开页依赖的 `major_scores`/`admission_scores`/`score_distribution`/视图须对 anon 有 `SELECT`；`profiles`/`auth_otps` 不可读；与 `P3/P4` 的 RLS 收敛同批验收。
 
 ---
 
@@ -95,13 +96,13 @@
 - 发布流程：数据快照带 `dataVersion` + 变更摘要（新增/修正/删除条数）；若单次清理影响 >5% 记录，应用内公告一次（可关闭），避免数量骤降被解读为「数据丢了」。
 - 页面底部「数据说明」常驻显示版本与最近更新日期；内部保留 diff 与 7 天回滚。
 
-**已确认**：对外披露 `dataVersion` 与「未收录」缺口，但不承诺覆盖率；清理影响 >5% 时应用内公告一次。
+**已确认**：对外披露 `dataVersion` 与「未收录」缺口，但不承诺覆盖率；清理影响 >5% 时应用内公告一次。`dataVersion` 为单一来源（**导入时写入**，不是构建时间），所有计数都必须带「对象 + 时点」。
 
 ---
 
 ## 6. 2026 缺失：三态区分，默认「未收录」
 
-**建议**：按原因分三种标签，禁止「暂无数据」一锅端。
+**建议**：按原因分三种标签，禁止「暂无数据」一锅端。统一枚举为 `YearDataStatus = published | not_collected | not_enrolled`，**与 `AsyncState` 分离，不合并**。
 
 | 状态 | 适用 | 面向考生的文案 |
 |---|---|---|
@@ -129,3 +130,34 @@
 | 6 | 缺失数据三态，2026 默认「未收录」；公开承认并给补录节奏 | 交接表 `DEC-6` |
 
 **边界不变**：不改算法权重、阈值与校准表；`probabilityCalibration.ts`、`strategyConfig.ts`、`trendAnalyzer.ts` 的算法部分只读（`volatility` 仅统一量纲与标签，不改计算）。
+
+---
+
+## 架构师评审（2026-12-16，已并入交接表）
+
+`D0-1` 已签；`D0` 明确拆为 **`D0-1` batch_type 口径修复** + **`D0-2` 2026 数据年份策略**，二者均为 `P1-04` 的硬前置。
+
+### 依赖修正（6 处）
+
+1. **`P1-02` 不依赖 `DEC-6`**：`AsyncState<T> = idle|loading|success|empty|error` 与 `YearDataStatus = published|not_collected|not_enrolled` 是两套枚举，不能合并；`P1-02` 在 `B-1` 后独立开工，`DEC-6` 只在 `P1-06` 单元格层组合。
+2. **`P1-03` 硬前置链**：`P2 B1` → `B-1` → `DEC-4` → `P1-03`。
+3. **`P1-06` 加两个前置**：`批次一 ③`（通用分页重构）+ `D1/D2`（数据修复）。
+4. **`DEC-4` 加 RLS 验收**：公开页依赖的 `major_scores`/`admission_scores`/`score_distribution`/视图须对 anon 有 `SELECT`；`profiles`/`auth_otps` 不可读；与 `P3/P4` 的 RLS 收敛同批验证。
+5. **`P1-05` 与 `P0-03`（移动端核心）合并排期**，计数文案等 `DEC-5`。
+6. **`DEC-3` 字典可 Wave 0，UI 落地要等 `DEC-6`**，三态未定前不得写「2026 完整」。
+
+### 接口契约（定稿）
+
+| # | 契约 | 内容 |
+|---|---|---|
+| 1 | 方案持久化 | `hngk:plan:v1`；`schemaVersion` + TTL 7 天；白名单（分数/选科/偏好/专业/结果 id/时间），不含 `schoolData`；localStorage 为主，登录后才写 `volunteer_plans`；版本不匹配丢弃并提示 |
+| 2 | 三态组件 | `AsyncState<T>`；`empty` 仅请求完成且结果为空；错误 `role=alert`、状态 `aria-live=polite`；禁止假进度 |
+| 3 | 概率展示 | `displayProbability: number 或 null` 与 `sortProbability` 分离；`null` 显示「—」+原因并沉底；对外 `volatilityPct` 0–100 唯一口径；分差只做候选范围；不动权重/阈值/校准 |
+| 4 | 数据版本/缺失 | `dataVersion` 单一来源（导入时写入，非构建时间）；`YearDataStatus` 三态；2026 默认 `not_collected`；`published` 仅当年有源数据；`not_enrolled` 仅有未招生证据 |
+| 5 | `returnTo` | `{path, search, scrollY, filters}` 存 sessionStorage，TTL 30 分钟；登录弹层不跳页，成功后恢复并继续；路径白名单，禁开放重定向；用后即清 |
+
+### Wave 顺序（定稿）
+
+`W0` DEC-3 字典 + S0/S1 + P2 B1 → `W1` B-1 + D0-1/D0-2 → `W2` P1-02 + DEC-1 + DEC-4 → `W3` P1-04/DEC-2 + P1-03 + P1-05 + P1-06 → `W4` P1-07 + P2。
+
+**约束**：`P1-02` 不早于 `B-1`（二者都动 `ResultPage`）。
