@@ -7,7 +7,7 @@
 
 ## 0. 结论摘要
 
-- **P0 已落地**：`supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql`，锁死 `auth_otps`（RLS + 收回 anon/authenticated 权限 + 只授 service_role + 迁移内自检），已在 PG 16.4 验证通过。
+- **P0 已落地（双版本）**：CLI 版 `supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql` **无事务**；SQL Editor 版 `p0/sql_editor/20261216000200_p0_auth_otps_lockdown.sql` **带 `BEGIN/COMMIT`**。锁死 `auth_otps`（RLS + 表级/列级权限收回 + 只授 service_role + 迁移内自检），两版在 PG 16.4 各连跑两次通过，`p0/check_p0_tx_drift.sh` 校验一致。
 - **P4 可评审/实施**：两版视图的列级 diff 已产出，收敛迁移在 fresh / 旧版 / 现网三种状态实测通过（含幂等、依赖保护、`security_invoker` 自检）。
 - **`volunteer_plans` 已判定为死代码**：全仓无运行时读写；已出独立删除补丁，不建表。
 - **P3 仍被凭据阻断**：无 `pg_dump`、无 `SUPABASE_DB_URL` / `SUPABASE_DB_PASSWORD`，`auth_otps` 的默认值/约束/索引无法导出，因此**没有编造 CREATE TABLE**；生成器与模板按指示收起，等只读连接。
@@ -17,7 +17,9 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql` | **P0 止血迁移**（已落仓，未提交） |
+| `supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql` | **P0 止血迁移（无事务，供 CLI `db push`）**（已落仓，未提交） |
+| `p0/sql_editor/20261216000200_p0_auth_otps_lockdown.sql` | P0 SQL Editor 版（带 `BEGIN/COMMIT`，供 Dashboard 整段单次执行） |
+| `p0/check_p0_tx_drift.sh` | 校验 P0 两版去掉事务行后逐字一致 |
 | `p3/pg_dump_status.md` | P3 取证、阻断项、未知项、安全发现、决策点 |
 | `p3/build_p3_migration.sh` | 用 `pg_dump --schema-only` 生成幂等建表迁移（未执行，暂收起） |
 | `p3/p3_create_missing_tables.template.sql` | 幂等装配模板；未生成时含 sentinel，直接执行会抛异常（暂收起） |
@@ -68,10 +70,19 @@ SUPABASE_DB_URL='postgresql://postgres.<ref>:<password>@<host>:5432/postgres' \
 
 ### 2.4 P0 与 P3 的先后 / 表不存在时
 
+> 🔴 **P0 只对已有 `auth_otps` 的环境执行；新环境必须先执行 P3 建表。否则 P0 在预检处 `RAISE EXCEPTION`，整批迁移会被中断。**
+
 - P0 **不建表**。`public.auth_otps` 不存在时直接 `RAISE EXCEPTION`，不静默跳过：
   - 保留该表：先执行 P3 建表，再执行 P0；
   - 退役该表：删除 P0 迁移，走退役流程，而不是跳过。
 - P0 时间戳（`20261216000200`）在 P3（`20261214000000`）之后，新环境顺序天然正确。
+
+P0 有两份，仅事务行不同，由 `p0/check_p0_tx_drift.sh` 校验：
+
+| 版本 | 路径 | 用途 |
+| --- | --- | --- |
+| CLI 版 | `supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql` | 无 `BEGIN/COMMIT`，供 `supabase db push` |
+| SQL Editor 版 | `p0/sql_editor/20261216000200_p0_auth_otps_lockdown.sql` | 带 `BEGIN/COMMIT`，供 Dashboard 整段执行 |
 
 ## 3. 幂等性
 
@@ -203,7 +214,7 @@ ORDER BY tablename, policyname;
 
 ### 8.2 执行顺序与硬性禁止项
 
-> 🔴 **P3 未生成前不要执行 P0。** P0 不建表，`auth_otps` 不存在时会直接 `RAISE EXCEPTION`，让整批迁移失败；正确顺序是 P3 建表 → RLS → P4 → P0。若决定退役 `auth_otps`，删除 P0 而不是跳过。
+> 🔴 **P0 只对已有 `auth_otps` 的环境执行。新环境必须先执行 P3 建表；否则 P0 会在预检处 `RAISE EXCEPTION`，整批迁移被中断。** 正确顺序是 P3 建表 → RLS → P4 → P0。若决定退役 `auth_otps`，删除 P0 而不是跳过。
 >
 > 🔴 **P4 必须先在可连库的 staging 验证，不能直接上生产。** 用 fresh（按仓库脚本全新建）/ 旧版（执行过 `supabase_admission_scores.sql`）/ 现网（执行过 `supabase_add_province.sql`）三种起始状态各跑两遍，确认第二遍幂等、无 `cannot drop columns` / `cannot change name`、三视图 `reloptions` 均含 `security_invoker=true`。
 >
@@ -227,3 +238,4 @@ ORDER BY tablename, policyname;
 - [ ] 三个视图均含 `province` 列（P4 迁移自检已覆盖全部三个）
 - [ ] anon 查询三视图非空、无 42501
 - [ ] P3 生成并应用后，P0 自检通过（anon/authenticated 表级+列级权限均为 false）
+- [ ] `p0/check_p0_tx_drift.sh` 通过（两版去掉事务行后 sha256 一致）

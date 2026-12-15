@@ -226,4 +226,24 @@ E. 止血后再次执行 readonly_auth_otps_rls_acl.sql
 说明：`SET LOCAL ROLE anon/authenticated/service_role` 的行为复验在 PGlite 中可执行；
 在 Supabase SQL Editor 中以 `postgres` 执行同样适用。
 
+### 3.8 P0 双版本（CLI 无事务 / SQL Editor 带事务）测试
+
+```text
+CLI 版（migrations/，无 BEGIN/COMMIT）
+  before: rls=false, anon 表级/列级可读, service_role 不可读
+  run 1 OK -> rls=true, anon 表级/列级=false, service_role 可读, policies=0, anon=42501
+  run 2 OK -> 同上（幂等）
+  verify_auth_otps_lockdown.sql OK
+
+SQL Editor 版（p0/sql_editor/，带 BEGIN/COMMIT）
+  run 1 OK -> 与 CLI 版最终状态一致
+  run 2 OK -> 同上（幂等）
+  verify_auth_otps_lockdown.sql OK
+
+check_p0_tx_drift.sh
+  migration tx lines = 0，editor BEGIN=1 COMMIT=1
+  去掉事务行后两份 sha256 相同 -> PASS
+```
+
+
 

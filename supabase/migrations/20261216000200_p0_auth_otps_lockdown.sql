@@ -33,18 +33,16 @@
 --   3/4 高危函数处置                        本轮不交付脚本，按安全评审单独执行
 --   4/4 p0/verify_auth_otps_lockdown.sql     anon/authenticated/service_role 复验
 --
--- 事务说明（重要）：
---   本文件带 BEGIN; / COMMIT;，面向 Supabase Dashboard → SQL Editor 整段单次执行。
---   supabase CLI 的迁移运行器已经为每个迁移开启事务；若原样放进 migrations/，
---   会出现 "there is already a transaction in progress"，且 COMMIT 会提前提交外层事务。
---   CLI 场景请二选一：
---     a) 生成不带事务行的副本再交给迁移流程：
---        sed '/^BEGIN;$/d;/^COMMIT;$/d' 本文件 > /tmp/p0_no_tx.sql
---     b) 先删掉本文件首行 BEGIN; 与末行 COMMIT; 再放入 migrations/。
---   只读核查与复验脚本同样带显式事务，仅用于 SQL Editor / psql，不放进迁移目录。
+-- 事务说明（重要，两份文件仅事务行不同）：
+--   * 迁移版 supabase/migrations/20261216000200_p0_auth_otps_lockdown.sql：
+--     不带 BEGIN; / COMMIT;，供 supabase CLI db push 使用；
+--     CLI 迁移运行器已为每个迁移开启事务。
+--   * SQL Editor 版 data-governance/p3-p4/p0/sql_editor/20261216000200_p0_auth_otps_lockdown.sql：
+--     带 BEGIN; / COMMIT;，供 Dashboard → SQL Editor 整段单次执行。
+--   * 两份除事务行外逐字一致，由 p0/check_p0_tx_drift.sh 校验（去掉事务行后 diff 必须为空）。
+--   * 只读核查与复验脚本独立带事务，仅用于 SQL Editor / psql，不放进迁移目录。
 -- ============================================================
 
-BEGIN;
 
 -- ------------------------------------------------------------
 -- 0. 前置检查（fail-closed）：表必须存在
@@ -222,4 +220,3 @@ BEGIN
 END
 $p0_assert$;
 
-COMMIT;
