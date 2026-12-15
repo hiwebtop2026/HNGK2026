@@ -217,7 +217,8 @@ def check_batch_sql() -> None:
         per_year[year] = f'源 {len(s)} / 导入 {len(i)} / 缺 {len(s - i)} ({len(i) / len(s) * 100:.0f}%)'
     gaps = [y for y in sorted(by_year) if len({k for k in src if k[0] == y} - {k for k in imported if k[0] == y}) > 0]
     record('B2 年度导入覆盖率', 'FAIL' if gaps else 'PASS',
-           f'以下年份导入不完整: {gaps}（缺口来自采集阶段，不是 SQL 执行失败）' if gaps else '各年份均已完整导入',
+           f'以下年份导入不完整: {gaps}（源数据与官方页面逐条一致，缺口发生在导入物生成/执行阶段）'
+           if gaps else '各年份均已完整导入',
            per_year)
 
     lens = collections.Counter(len(r['group_code']) for r in rows)
