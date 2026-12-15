@@ -2,6 +2,7 @@
 // 数据来源：海南省考试局官网
 
 import { TARGET_YEAR } from '../config/examYearConfig';
+import { getScoreLine } from '../config/batchLines';
 
 export interface SchoolScore {
   code: string;           // 院校专业组代码
@@ -507,24 +508,9 @@ export interface RankInfo {
   note: string;                     // 说明
 }
 
-// 海南省历年本科分数线
-// 数据来源：海南省考试局官方公布
-// 说明：海南普通类只有一个本科批分数线，此前把“特殊类型招生控制线”误标为 batch、
-// 把本科批线误标为 special，并拆分物理类/历史类，导致“低于批次线”预警大面积误报。
-const HAINAN_SCORE_LINES = {
-  物理类: {
-    2026: { batch: 470, special: 568 },  // 2026年预估（沿用2025年）
-    2025: { batch: 470, special: 568 },
-    2024: { batch: 483, special: 568 },
-    2023: { batch: 483, special: 569 },
-  },
-  历史类: {
-    2026: { batch: 470, special: 568 },  // 海南普通类不分物理/历史
-    2025: { batch: 470, special: 568 },
-    2024: { batch: 483, special: 568 },
-    2023: { batch: 483, special: 569 },
-  },
-};
+// 海南省历年本科分数线统一取自 config/batchLines.ts（全站唯一真源）。
+// 说明：海南普通类只有一个本科批分数线（2025 年官方为 480），不分物理/历史，
+// 也不与特殊类型招生控制线混用。
 
 // 海南省2026年普通类考生总人数
 // 数据来源：海南省考试局2026年一分一段表PDF（254分及以上共70398人）
@@ -925,11 +911,18 @@ function getLocalRankInfo(province: string, score: number, category: '物理类'
     
     const percentile = Math.round((1 - allRank / totalCandidates) * 10000) / 100;
     
-    const batch2026 = HAINAN_SCORE_LINES[category][2026].batch;
-    const batch2025 = HAINAN_SCORE_LINES[category][2025].batch;
-    const batch2024 = HAINAN_SCORE_LINES[category][2024].batch;
-    const batch2023 = HAINAN_SCORE_LINES[category][2023].batch;
-    
+    const batch2026 = getScoreLine('海南', 2026)?.batch;
+    const batch2025 = getScoreLine('海南', 2025)?.batch;
+    const batch2024 = getScoreLine('海南', 2024)?.batch;
+    const batch2023 = getScoreLine('海南', 2023)?.batch;
+
+    if (
+      batch2026 === undefined || batch2025 === undefined ||
+      batch2024 === undefined || batch2023 === undefined
+    ) {
+      return null;
+    }
+
     const diff2025 = batch2026 - batch2025;
     const diff2024 = batch2026 - batch2024;
     const diff2023 = batch2026 - batch2023;

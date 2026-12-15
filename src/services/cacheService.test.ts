@@ -22,6 +22,18 @@ describe('cacheService', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('同一 key 的并发请求只执行一次 fetcher（并发去重）', async () => {
+    let resolveFetch: (value: string) => void = () => {};
+    const fetcher = vi.fn(() => new Promise<string>(resolve => { resolveFetch = resolve; }));
+
+    const first = cacheService.get('demo', fetcher, 'concurrent');
+    const second = cacheService.get('demo', fetcher, 'concurrent');
+    resolveFetch('shared');
+
+    await expect(Promise.all([first, second])).resolves.toEqual(['shared', 'shared']);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('参数不同视为不同缓存键', async () => {
     let call = 0;
     const fetcher = vi.fn(async () => ({ seq: (call += 1) }));

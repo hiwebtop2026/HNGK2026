@@ -7,6 +7,11 @@ const CACHE_DURATION = 30 * 60 * 1000;
 
 const cache = new Map<string, CacheEntry>();
 
+// 同一 key 的并发请求共享同一个 Promise：
+// 生成方案时多个专业组会并行请求同一所学校的专业分数，
+// 没有这一步会各自发起一次数据库查询（N+1）。
+const pendingRequests = new Map<string, Promise<unknown>>();
+
 function getCacheKey(prefix: string, ...args: unknown[]): string {
   return `${prefix}:${JSON.stringify(args)}`;
 }
@@ -66,6 +71,7 @@ function setCache(key: string, data: unknown): void {
 
 function clearCache(): void {
   cache.clear();
+  pendingRequests.clear();
   try {
     Object.keys(localStorage).forEach(key => {
       if (key.startsWith('gaokao_cache:')) {
@@ -116,12 +122,26 @@ export const cacheService = {
     if (cached !== null) {
       return cached;
     }
-    
-    const data = await fetcher();
-    if (!isEmptyResult(data)) {
-      setCache(key, data);
+
+    const inFlight = pendingRequests.get(key);
+    if (inFlight) {
+      return inFlight as Promise<T>;
     }
-    return data;
+
+    const request = (async () => {
+      try {
+        const data = await fetcher();
+        if (!isEmptyResult(data)) {
+          setCache(key, data);
+        }
+        return data;
+      } finally {
+        pendingRequests.delete(key);
+      }
+    })();
+
+    pendingRequests.set(key, request);
+    return request;
   },
   
   invalidate(prefix: string, ...args: unknown[]): void {

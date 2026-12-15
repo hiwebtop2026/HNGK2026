@@ -65,6 +65,11 @@ export default function AnalysisPage() {
         const processed = data.map(s => {
           const refScore = getRefScore(s.score2026 ?? null, s.score2025, s.score2024);
           const trendAnalysis = calculateTrendAnalysis(s.score2026 ?? null, s.score2025, s.score2024);
+          // 口径说明：分析页的“录取概率”是粗略分差估算（分差阶梯 + 趋势/波动系数），
+          // 用于在全量院校中横向浏览排序；结果页/生成方案使用的是
+          // calculateComprehensiveAdmissionProbability（等效分 + 位次 + 历史达标率 +
+          // 批次线 + 回测校准）。两者口径不同，同一院校可能相差若干个百分点；
+          // 统一需先在此页加载历年一分一段表并做等效分换算，属产品口径决策。
           const probFactors = calculateAdmissionProbability(refScore, baseScore, s.score2026 ?? null, s.score2025, s.score2024);
           return { ...s, refScore, trendAnalysis, probFactors };
         }).sort((a, b) => a.probFactors.finalProbability - b.probFactors.finalProbability);

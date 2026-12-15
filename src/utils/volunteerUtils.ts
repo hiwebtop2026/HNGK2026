@@ -2,12 +2,12 @@
 // 避免打进主包导致首屏 JS 体积过大
 import { getRefScore, getRecommendationReason, matchMajorCategories, isSubjectMatch, parseSubjectRequirement } from './dataUtils';
 import type { SchoolScore, MajorRecommendation } from './dataUtils';
-import { generateMajorRecommendations, formatMajorSuggestion } from './majorRecommender';
 import { majorScoreService, type MajorScore } from '../services/majorScoreService';
 import { calculateTrendAnalysis } from './trendAnalyzer';
 import { STRATEGY_CONFIGS, type StrategyType } from '../config/strategyConfig';
 import { calibrateProbability } from '../config/probabilityCalibration';
 import { ADMISSION_YEARS, REFERENCE_YEAR, SCORE_DISTRIBUTION_YEARS, resolveDistributionYear } from '../config/examYearConfig';
+import { getBatchLine } from '../config/batchLines';
 import { scoreDistributionService, type ScoreDistribution } from '../services/scoreDistributionService';
 import { getUniversityWebsite } from '../data/universityWebsites';
 export type { SchoolScore, MajorRecommendation };
@@ -91,36 +91,12 @@ const PROVINCE_TOTAL_CANDIDATES: Record<string, number> = {
 
 const HIGH_SCORE_PROVINCES = ['海南'];
 
-const PROVINCE_BATCH_LINES: Record<string, Record<number, number>> = {
-  // 海南普通类只有一个本科批分数线，不做物理/历史拆分。
-  // 各院校投档线已统一折算到等效分基准年（REFERENCE_YEAR）口径，批次线必须同口径才有可比性：
-  // 2025 本科线 480 分对应位次 43089，而目标年该位次对应约 486 分
-  // （考生规模更大），故目标年按 2025 本科线折算预估为 486。
-  // 2025 为官方 480（特招线 568），2024/2023 为官方 483。
-  '海南': {
-    [REFERENCE_YEAR]: 486,
-    2025: 480,
-    2024: 483,
-    2023: 483,
-  },
-  '天津': {
-    [REFERENCE_YEAR]: 547,
-    2025: 547,
-    2024: 547,
-    2023: 532,
-  },
-};
-
 function isHighScoreSystem(province: string): boolean {
   return HIGH_SCORE_PROVINCES.includes(province);
 }
 
 function getTotalCandidates(province: string): number {
   return PROVINCE_TOTAL_CANDIDATES[province] || 70000;
-}
-
-function getBatchLine(province: string, year: number): number | null {
-  return PROVINCE_BATCH_LINES[province]?.[year] ?? null;
 }
 
 function lookupRankRange(rows: ScoreDistribution[], score: number): { minRank: number; maxRank: number; count: number; cumulativeCount: number } | null {
@@ -1072,11 +1048,14 @@ export async function filterSchoolsWithMajors(
     }
   }
 
-  // 并行完成所有志愿的异步计算（专业推荐、趋势、批次线、录取概率），
-  // 相比原实现逐个 await 显著缩短生成方案的等待时间
-  const prepared = await Promise.all(pendingSchools.map(async (s) => {
+  // majorRecommendations 已移出主生成路径：
+  // - 该字段在全站 UI 中从未渲染，却会为每个志愿（约 30 个）额外发起一次
+  //   major_scores 查询；此前传入的是“专业组名”（如“西安邮电大学(80)”），
+  //   与 school_name 字段对不上，请求必然落空，属于纯无效的 N+1；
+  // - 方案真正展示/导出的专业由后续 filterSchoolsAsync 按学校名 + 专业组
+  //   过滤出的 matchedMajors 提供，这里不再重复计算。
+  const prepared = pendingSchools.map((s) => {
     const schoolNameKey = extractSchoolNameKey(s.name);
-    const majorRecs = await generateMajorRecommendations(s.name, baseScore, s.refScore, s.level, selectedSubjects, province);
     // 趋势同样按基准年等效分计算：直接用历年的原始分比较，会把当年整体
     // 偏难/偏易造成的集体涨跌误读为该院校自身的分数趋势。
     const trendAnalysis = calculateTrendAnalysis(
@@ -1089,11 +1068,11 @@ export async function filterSchoolsWithMajors(
     const probResult = s.probResult;
     // 拷贝 warnings 副本，避免同一 code 多次出现时共享数组互相污染
     const warnings = [...(schoolWarnings.get(s.code) || [])];
-    return { s, schoolNameKey, majorRecs, trendAnalysis, batchLine, scoreAboveBatch, probResult, warnings };
-  }));
+    return { s, schoolNameKey, trendAnalysis, batchLine, scoreAboveBatch, probResult, warnings };
+  });
 
   for (const p of prepared) {
-    const { s, schoolNameKey, majorRecs, trendAnalysis, batchLine, scoreAboveBatch, probResult, warnings } = p;
+    const { s, schoolNameKey, trendAnalysis, batchLine, scoreAboveBatch, probResult, warnings } = p;
 
     if (baseScore < (batchLine || 0)) {
       warnings.push(`考生分数低于本科批线${Math.abs(baseScore - (batchLine || 0))}分，本科普通批录取风险极高`);
@@ -1113,9 +1092,9 @@ export async function filterSchoolsWithMajors(
       riskLevel = 'medium';
     }
 
-    const majorSpread = majorRecs.length >= 2
-      ? Math.max(...majorRecs.map(m => m.estimatedScore)) - Math.min(...majorRecs.map(m => m.estimatedScore))
-      : null;
+    // 专业分差需要等 filterSchoolsAsync 补齐 matchedMajors 后再计算，
+    // 这里先置空，避免依赖已移出主路径的 majorRecommendations。
+    const majorSpread: number | null = null;
 
     // 近两年分差同样用等效分，避免把年度难度变化误算成院校波动
     const eq2025 = s.equivalentScores[2025];
@@ -1144,8 +1123,8 @@ export async function filterSchoolsWithMajors(
       score2024: s.score2024,
       score2023: s.score2023,
       refScore: s.refScore,
-      majorSuggestion: formatMajorSuggestion(majorRecs),
-      majorRecommendations: majorRecs,
+      majorSuggestion: '请参考院校招生章程选择专业',
+      majorRecommendations: [],
       reason: getRecommendationReason(s.refScore, baseScore, province),
       admissionProbability: probResult.probability,
       scoreTrend: trendAnalysis.trend,
@@ -1368,6 +1347,13 @@ export async function filterSchoolsAsync(
       const limitedMajors = uniqueMajors.slice(0, 6);
       
       result.matchedMajors = limitedMajors;
+      // 专业分差与专业推荐同源，均基于该专业组真实的专业分数
+      const majorScores = limitedMajors
+        .map(m => m.min_score)
+        .filter((score): score is number => typeof score === 'number' && score > 0);
+      result.majorSpread = majorScores.length >= 2
+        ? Math.max(...majorScores) - Math.min(...majorScores)
+        : null;
       
       if (limitedMajors.length > 0) {
         result.majorSuggestion = limitedMajors.slice(0, 3).map(m => m.major_name).join('、') || result.majorSuggestion;

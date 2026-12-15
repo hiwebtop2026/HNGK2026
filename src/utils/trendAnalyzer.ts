@@ -89,6 +89,14 @@ export function calculateTrendAnalysis(
   };
 }
 
+/**
+ * 粗略分差概率：只按“分差阶梯 × 趋势系数 × 波动系数”估算。
+ *
+ * 仅用于分析页在全量院校中横向浏览、排序。
+ * 生成志愿方案使用的是 volunteerUtils.calculateComprehensiveAdmissionProbability，
+ * 后者还叠加了等效分换算、位次、历史达标率、批次线折减与回测校准，
+ * 两者不是同一口径，同一院校的百分比可能不同。
+ */
 export function calculateAdmissionProbability(
   refScore: number,
   baseScore: number,
