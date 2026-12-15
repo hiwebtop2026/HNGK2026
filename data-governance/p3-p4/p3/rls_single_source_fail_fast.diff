@@ -1,0 +1,133 @@
+--- a/supabase/migrations/20261215000000_rls_single_source.sql
++++ b/supabase/migrations/20261215000000_rls_single_source.sql
+@@ -9,9 +9,10 @@
+ --   1) Supabase Dashboard → SQL Editor 中整段粘贴执行；
+ --   2) 已安装 Supabase CLI 时：supabase db push（本文件位于 migrations/）。
+ --
+--- 先决条件：各业务表已由建表脚本创建（supabase_admission_scores.sql、
+---   supabase_major_scores.sql、create_score_distribution.sql、supabase_setup.sql、
+---   profiles_table_setup.sql）。本脚本对不存在的表只跳过并提示，不会中断。
++-- 先决条件：9 张业务表必须全部存在（由建表脚本或
++--   20261214000000_p3_create_missing_tables.sql 创建）。
++--   本脚本执行前做 fail-closed 前置检查：任一表/关键列缺失立即抛异常中断，
++--   不再"跳过并提示"，避免新环境静默漏建表却显示迁移成功。
+ --
+ -- 设计原则：
+ --   * 公开参考数据（分数线 / 一分一段 / 科目要求 / 院校信息）：仅开放 SELECT，
+@@ -32,6 +33,59 @@
+ -- ============================================================
+ 
+ -- ------------------------------------------------------------
++-- 0. 前置检查（fail-closed）：9 张表与关键列必须存在
++-- ------------------------------------------------------------
++DO $$
++DECLARE
++  i integer;
++  t text;
++  col text;
++  missing text[] := ARRAY[]::text[];
++  target_tables text[] := ARRAY[
++    'admission_scores',
++    'major_scores',
++    'score_distribution',
++    'subject_requirements',
++    'school_info',
++    'profiles',
++    'usage_logs',
++    'volunteer_plans',
++    'auth_otps'
++  ];
++  required_columns text[][] := ARRAY[
++    ['profiles', 'id'],
++    ['usage_logs', 'user_id'],
++    ['volunteer_plans', 'user_id']
++  ];
++BEGIN
++  FOREACH t IN ARRAY target_tables LOOP
++    IF to_regclass(format('public.%I', t)) IS NULL THEN
++      missing := missing || format('表 public.%s', t);
++    END IF;
++  END LOOP;
++
++  FOR i IN 1 .. array_length(required_columns, 1) LOOP
++    t := required_columns[i][1];
++    col := required_columns[i][2];
++    IF to_regclass(format('public.%I', t)) IS NOT NULL
++       AND NOT EXISTS (
++         SELECT 1 FROM information_schema.columns
++         WHERE table_schema = 'public'
++           AND table_name = t
++           AND column_name = col
++       ) THEN
++      missing := missing || format('列 public.%s.%s', t, col);
++    END IF;
++  END LOOP;
++
++  IF array_length(missing, 1) > 0 THEN
++    RAISE EXCEPTION
++      'RLS 单一真源前置检查失败，缺少 %。新环境请先执行 20261214000000_p3_create_missing_tables.sql；已有库请补齐后重跑本迁移。',
++      array_to_string(missing, ', ');
++  END IF;
++END $$;
++
++-- ------------------------------------------------------------
+ -- 1. 启用 RLS，并清空既有策略（含历史遗留的开放写策略）
+ -- ------------------------------------------------------------
+ DO $$
+@@ -52,8 +106,7 @@
+ BEGIN
+   FOREACH t IN ARRAY target_tables LOOP
+     IF to_regclass(format('public.%I', t)) IS NULL THEN
+-      RAISE NOTICE '表不存在，跳过: public.%', t;
+-      CONTINUE;
++      RAISE EXCEPTION '表不存在: public.%（前置检查应已拦截，请检查迁移顺序）', t;
+     END IF;
+ 
+     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+@@ -84,7 +137,7 @@
+ BEGIN
+   FOREACH t IN ARRAY read_only_tables LOOP
+     IF to_regclass(format('public.%I', t)) IS NULL THEN
+-      CONTINUE;
++      RAISE EXCEPTION '公开表不存在: public.%（前置检查应已拦截）', t;
+     END IF;
+     EXECUTE format(
+       'CREATE POLICY %I ON public.%I FOR SELECT TO anon, authenticated USING (true)',
+@@ -109,6 +162,8 @@
+          || 'FOR SELECT TO authenticated USING (auth.uid() = id)';
+     EXECUTE 'CREATE POLICY profiles_update_own ON public.profiles '
+          || 'FOR UPDATE TO authenticated USING (auth.uid() = id) WITH CHECK (auth.uid() = id)';
++  ELSE
++    RAISE EXCEPTION 'public.profiles 不存在或缺少 id 列，无法创建策略（前置检查应已拦截）';
+   END IF;
+ END $$;
+ 
+@@ -124,6 +179,8 @@
+          || 'FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id)';
+     EXECUTE 'CREATE POLICY usage_logs_select_own ON public.usage_logs '
+          || 'FOR SELECT TO authenticated USING (auth.uid() = user_id)';
++  ELSE
++    RAISE EXCEPTION 'public.usage_logs 不存在或缺少 user_id 列，无法创建策略（前置检查应已拦截）';
+   END IF;
+ END $$;
+ 
+@@ -144,7 +201,7 @@
+     EXECUTE 'CREATE POLICY volunteer_plans_delete_own ON public.volunteer_plans '
+          || 'FOR DELETE TO authenticated USING (auth.uid() = user_id)';
+   ELSE
+-    RAISE NOTICE 'volunteer_plans 不存在或缺少 user_id 列，已跳过策略创建（仅启用 RLS，默认拒绝）';
++    RAISE EXCEPTION 'public.volunteer_plans 不存在或缺少 user_id 列，无法创建策略（前置检查应已拦截）';
+   END IF;
+ END $$;
+ 
+@@ -182,8 +239,8 @@
+       EXECUTE format('ALTER VIEW public.%I SET (security_invoker = true)', v);
+       RAISE NOTICE '已设置 security_invoker: public.%', v;
+     EXCEPTION WHEN OTHERS THEN
+-      -- PostgreSQL < 15 不支持 security_invoker，此时视图只能由基表 RLS 间接保护
+-      RAISE NOTICE '设置 security_invoker 失败（PostgreSQL 版本过低?）: public.% -> %', v, SQLERRM;
++      -- PostgreSQL < 15 不支持 security_invoker；此处必须失败，不能静默降级
++      RAISE EXCEPTION '设置 security_invoker 失败: public.% -> %（P4 迁移要求 PostgreSQL 15+）', v, SQLERRM;
+     END;
+   END LOOP;
+ END $$;
