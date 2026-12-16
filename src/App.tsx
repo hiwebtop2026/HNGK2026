@@ -4,7 +4,7 @@ import { HomePage } from '@/pages/HomePage';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { PlanRestoreGate } from '@/components/PlanRestoreGate';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { requireModuleExport } from '@/utils/chunkReload';
+import { requireModuleExport, clearReloadQueryParam } from '@/utils/chunkReload';
 
 // 路由级代码分割：首页保持同步加载，其余页面按访问时加载，
 // 避免把分析/结果/专业分数/登录页的代码塞进首屏主包。
@@ -64,6 +64,12 @@ function RouteFallback() {
 }
 
 export default function App() {
+  // 清理发版兜底留下的 ?__r=：必须放在路由初始化之后（HashRouter 已写入 {usr, key, idx}），
+  // 这样 replaceState 才能把含 usr 的 state 原样保留；在 main.tsx 里清会读到 null 而丢 usr。
+  useEffect(() => {
+    clearReloadQueryParam();
+  }, []);
+
   return (
     <ErrorBoundary>
       <Router>
