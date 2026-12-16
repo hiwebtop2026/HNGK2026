@@ -1,4 +1,4 @@
-# L1 数据契约方案（修订版 v8，只方案不执行）
+# L1 数据契约方案（修订版 v9，只方案不执行）
 
 > 日期：2026-12-17　状态：**待审，未定稿**（对应数据侧 v7 冻结包）
 > 范围：只出方案。不改代码、不建表、不执行 SQL、不碰生产 DDL。
@@ -12,7 +12,12 @@
 > P0-3 §3.4 更正短码口径（115 个短码**参与 join**，仅 537 行 `HL####` 为 null；115 对同数字码需带选科区分）；
 > P1-4 回滚前 ACL 快照；P1-5 补 `GRANT USAGE ON SCHEMA public`；P1-6 RLS 状态改为“未知，一律加策略”；P1-7 `NOTIFY` 后轮询 schema cache；
 > 决定-8：收口**只收映射表**，不 revoke `admission_scores`（v8 中对应第 10 步）。
-> **v8 变更（本次）**：
+> **v9 变更（本次，2 P0 + 2 清理）**：
+> ① §4.3 恢复语句改为**从存档快照表生成**（不再读当前 `relacl`），补 `WITH GRANT OPTION` 与 PUBLIC 条件 `grantee_oid = 0 OR grantee_name <> owner`，并加 staging 演练「快照 → REVOKE → 恢复 → `aclexplode` 集合比对」；
+> ② §3.3 第 4 步强制 `BEGIN; … COMMIT;` 包裹（`SET LOCAL ROLE` 才生效），`CREATE VIEW` 后 `RESET ROLE` 再 `REVOKE CREATE`，同事务提交；
+> ③ §4.1 删除 `v_major_scores_norm` 与“三表 GRANT SELECT”，本批只有主视图、只授两张表；
+> ④ 第 23 项加视图 owner 校验，只查 `CREATE=false` 会假通过。
+> v8 变更：
 > ① §4.3 ACL 快照改用 `aclexplode(COALESCE(relacl, acldefault('r', relowner)))`，覆盖 **grantee=0（PUBLIC）与全部权限**，基表/映射表/视图全覆盖，回滚按快照逐条恢复；
 > ② §3.4 增补 **6 对同校同选科同 uid**（uid 1:2），消费侧按 uid 聚合必须去重，并给断言 SQL；
 > ③ 建视图改为**临时 `GRANT CREATE ON SCHEMA public` → 建视图/改 owner → 立即 `REVOKE CREATE`**；
@@ -175,12 +180,14 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
   ```
   **只授 `agm_reader`，不得扩到 `anon` / `authenticated`**：这两个角色已经有各自的直读路径（`major_scores` 保持 SELECT、`admission_scores` 明确不收口），再给它们映射表权限会直接作废第 10 步的收口。
 - **policy ≠ privilege**：RLS 策略只决定“能看到哪些行”，表级 `GRANT` 决定“能不能碰这张表”。缺 `GRANT` 时报 `permission denied for table ...`（SQLSTATE 42501）；缺 policy 时才是 0 行。两者现象不同，验收时先看错误码再看行数。
-- **第 4 步的 owner 与 `CREATE` 顺序（终稿）**：`agm_reader` 是 `NOLOGIN` 只读角色，默认没有 schema `CREATE`，无法自己建视图；用 postgres 建完再改 owner 又需要额外的成员关系。因此采用**临时授权**：
+- **第 4 步的 owner 与 `CREATE` 顺序（终稿，必须整体在一个事务里）**：`agm_reader` 是 `NOLOGIN` 只读角色，默认没有 schema `CREATE`；且 `SET LOCAL ROLE` **只在事务内生效**，分散执行会导致视图 owner 变成 postgres（隐蔽错误）。四步必须同一事务：
   ```sql
-  -- 4a 临时给 CREATE（仅建对象需要）
+  BEGIN;                                        -- 4 步整体事务，失败即 ROLLBACK
+
+  -- 4a 临时 CREATE（仅建对象需要）
   GRANT CREATE ON SCHEMA public TO agm_reader;
 
-  -- 4b 以 agm_reader 身份建视图（owner 天然是 agm_reader）
+  -- 4b 以 agm_reader 身份建视图：owner 天然是 agm_reader
   SET LOCAL ROLE agm_reader;
   CREATE VIEW public.v_admission_scores_with_uid AS
   SELECT a.id, a.year, a.group_code, a.group_name, a.school_name, a.school_code,
@@ -192,10 +199,14 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
          ON m.year = a.year AND m.group_code = a.group_code;
   RESET ROLE;
 
-  -- 4c 立即回收 CREATE，不得留存
+  -- 4c 同事务立即回收 CREATE，不得留存
   REVOKE CREATE ON SCHEMA public FROM agm_reader;
+
+  COMMIT;
   ```
-  4b/4c 建议放在同一事务内（`BEGIN; … COMMIT;`），失败即整体回滚，避免 `CREATE` 长时间挂着。若改为 postgres 建视图再 `ALTER VIEW ... OWNER TO agm_reader`，则 `ALTER` 完成后同样立即回收，并在 §4.2 第 23 项确认 `has_schema_privilege('agm_reader','public','CREATE') = false`。
+  - 若 `CREATE VIEW` 失败：整体 `ROLLBACK`，`CREATE` 授权不会残留，重跑即可。
+  - 若改用“postgres 建视图 + `ALTER VIEW ... OWNER TO agm_reader`”，同样要在同一事务内完成 owner 变更与 `REVOKE CREATE`。
+  - **验收不能只看 `CREATE=false`**：必须同时确认 `pg_get_userbyid(relowner) = 'agm_reader'`，否则可能“权限干净但 owner 错了”，definer 语义失效（见 §4.2 第 23 项）。
 - **为什么必须先授权再建视图**：视图以 `agm_reader` 为 owner、`security_invoker=false`，执行时用 owner 权限读基表；owner 没有表级 SELECT 时，建视图不报错，但**第一次查询就 42501**，且 `NOTIFY` 轮询也会失败，容易误判成 schema cache 问题。
 - **为什么不能先合 loader**：GitHub Pages 在 PR 合入 `main` 后**立即发布**；视图未建或未授权时线上直接 404，应用回退静态数据，属用户可见故障。视图+授权先落地，loader 后合，中间窗口页面仍走旧读法，无感知。
 - 第 7 步必须在**换身份**下执行（见 §3.5），用 postgres 身份计数会绕过 RLS，测不出 `agm_reader` 的真实可读性。
@@ -403,8 +414,8 @@ ROLLBACK;
 ### 4.1 回填（只描述）
 
 1. 映射表按 `(year, group_code)` 幂等装载（TRUNCATE + COPY 或 upsert）；10,374 行。
-2. `v_admission_scores_with_uid` 为纯 LEFT JOIN 视图；`v_major_scores_norm` 为 `major_scores` 四列投影 + uid join。**不 UPDATE 任何基表**。
-3. 顺序按 §3.3 终稿：建角色 → `GRANT USAGE` + 三表 `GRANT SELECT` → 装映射表 → 建视图 → 授权视图 → `NOTIFY pgrst` → **`SET LOCAL ROLE agm_reader` 验行数（10,911 / 2026 2,958）** → 合 loader PR（Pages 自动发布）→ 线上验证 → 最后只 REVOKE **映射表与内部视图**（不动 `admission_scores`）。**验行数不通过不得合 loader。**
+2. L1 只建 `v_admission_scores_with_uid`（纯 LEFT JOIN 视图，owner = `agm_reader`）；**不建 `v_major_scores_norm`**（L2 另开迁移），**不 UPDATE 任何基表**。
+3. 顺序按 §3.3 终稿：建角色 → `GRANT USAGE` + **两张表**（`admission_scores`、`admission_group_map`）`GRANT SELECT` → 装映射表 → 建视图（含临时 `CREATE` 的 BEGIN/COMMIT）→ 授权**主视图** → `NOTIFY pgrst` → **`SET LOCAL ROLE agm_reader` 验行数（10,911 / 2026 2,958）** → 合 loader PR（Pages 自动发布）→ 线上验证 → 最后只 REVOKE **映射表与内部视图**（不动 `admission_scores`）。**验行数不通过不得合 loader。**
 
 ### 4.2 校验清单（staging 与生产各一次）
 
@@ -432,7 +443,7 @@ ROLLBACK;
 | 20 | 视图 `group_uid` 空值分布 | 仅 `HL####` 537 行为 null，其余非 null（115 短码必须有值） |
 | 21 | `agm_reader` 两表表级 SELECT（`has_table_privilege`） | 两张均 true，缺一即 42501 |
 | 22 | `agm_reader` schema USAGE | true |
-| 23 | `agm_reader` schema CREATE | **false**（临时授权已回收） |
+| 23 | 视图 owner + `agm_reader` schema `CREATE` | `pg_get_userbyid(relowner) = 'agm_reader'` **且** `has_schema_privilege('agm_reader','public','CREATE') = false` |
 
 > 1,359 与 491：校验 6/7 用 1,359 口径（映射表全量）；491 仅出现在“legacy 静态集回退”说明中，不设校验门槛。
 
@@ -462,20 +473,78 @@ CROSS JOIN LATERAL aclexplode(
 ORDER BY o.obj, grantee, a.privilege_type;
 ```
 
-> 说明：`relacl IS NULL` 表示“只有 owner 的默认权限”，此时 `acldefault('r', relowner)` 会还原 owner 的 `arwdDxt`，**PUBLIC 不会有任何权限**；`grantee = 0` 即 PUBLIC。快照必须原样存档，回滚时逐条按 `grantee + privilege_type` 恢复。
+> 说明：`relacl IS NULL` 表示“只有 owner 的默认权限”，此时 `acldefault('r', relowner)` 会还原 owner 的 `arwdDxt`，**PUBLIC 不会有任何权限**；`grantee = 0` 即 PUBLIC。
 
-**由快照生成恢复语句**（把 `:snapshot` 换成快照表/CTE 即可）：
+**快照必须落表存档**（不能只截图；恢复语句只从存档读，绝不读当前 `relacl`，否则 REVOKE 后生成的是“当前状态”）：
 
 ```sql
-SELECT format('GRANT %s ON %s TO %s;',
-              a.privilege_type, o.obj,
-              CASE WHEN a.grantee = 0 THEN 'PUBLIC'
-                   ELSE quote_ident(pg_get_userbyid(a.grantee)) END)
+-- 快照表（staging 演练与生产共用；只读归档，不参与业务）
+CREATE TABLE IF NOT EXISTS staging_l1.acl_snapshot (
+  obj            text NOT NULL,
+  owner          text NOT NULL,
+  grantee_oid    oid  NOT NULL,          -- 0 = PUBLIC
+  grantee_name   text NOT NULL,          -- 'PUBLIC' 或角色名
+  privilege_type text NOT NULL,
+  is_grantable   boolean NOT NULL,
+  taken_at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (obj, grantee_oid, privilege_type)
+);
+
+INSERT INTO staging_l1.acl_snapshot (obj, owner, grantee_oid, grantee_name, privilege_type, is_grantable)
+SELECT o.obj,
+       pg_get_userbyid(c.relowner),
+       a.grantee,
+       CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
+       a.privilege_type,
+       a.is_grantable
 FROM objs o
 JOIN pg_class c ON c.oid = to_regclass(o.obj)
-CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) AS a
-WHERE pg_get_userbyid(a.grantee) <> pg_get_userbyid(c.relowner)
+CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) AS a;
+```
+
+**由存档快照生成恢复语句**（注意 PUBLIC 必须保留：`grantee_oid = 0` 单独判定，不能用 `grantee_name <> owner`，否则 `'PUBLIC' <> owner` 为真但 owner 行的 `NULL` 参与比较会漏条）：
+
+```sql
+SELECT format('GRANT %s ON %s TO %s%s;',
+              s.privilege_type,
+              s.obj,
+              CASE WHEN s.grantee_oid = 0 THEN 'PUBLIC' ELSE quote_ident(s.grantee_name) END,
+              CASE WHEN s.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
+FROM staging_l1.acl_snapshot s
+WHERE s.grantee_oid = 0                      -- PUBLIC 必须显式保留
+   OR s.grantee_name IS DISTINCT FROM s.owner -- 非 owner 的授权
 ORDER BY 1;
+```
+
+**staging 演练（必须做，不通过不上生产）**：
+
+```sql
+-- ① 快照（上面 INSERT）
+-- ② 执行生产将要做的那几条 REVOKE
+-- ③ 按 ② 生成的语句逐条 GRANT 恢复
+-- ④ 集合比对：快照 vs 当前 aclexplode，期望 0 行差异
+WITH cur AS (
+  SELECT o.obj,
+         pg_get_userbyid(c.relowner) AS owner,
+         a.grantee AS grantee_oid,
+         CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee_name,
+         a.privilege_type, a.is_grantable
+  FROM (VALUES ('public.admission_group_map'), ('public.v_admission_group_map')) o(obj)
+  JOIN pg_class c ON c.oid = to_regclass(o.obj)
+  CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) AS a
+)
+SELECT * FROM (
+  SELECT obj, grantee_oid, grantee_name, privilege_type, is_grantable FROM staging_l1.acl_snapshot
+  EXCEPT
+  SELECT obj, grantee_oid, grantee_name, privilege_type, is_grantable FROM cur
+) d
+UNION ALL
+SELECT * FROM (
+  SELECT obj, grantee_oid, grantee_name, privilege_type, is_grantable FROM cur
+  EXCEPT
+  SELECT obj, grantee_oid, grantee_name, privilege_type, is_grantable FROM staging_l1.acl_snapshot
+) d2;
+-- 期望：0 行。非 0 说明恢复不完整（含 WITH GRANT OPTION 或 PUBLIC 丢失）。
 ```
 
 | 变更 | 回滚 | 影响 |
@@ -490,6 +559,7 @@ ORDER BY 1;
 ### 4.4 验收
 
 - **23 项全 PASS**（§4.2）；staging 与生产数字一致（2,958 / 2,019 / 939 / 0 跨校 / uid 1:2 恰 6 对）。
+- ACL 演练通过：快照 → REVOKE → 按存档恢复 → `aclexplode` 集合比对 **0 行差异**（含 PUBLIC 与 `WITH GRANT OPTION`）。
 - loader 页数与 URL 长度：改造前后各年页数相同（2026 = 6 页），单页 URL 增幅 <5%。
 - 视图不可用时 fail-open，页面行为与现状一致（无新增空 `-`）。
 - `annual_domain` 行在历史聚合中被跳过，抽 20 条日志复核。
