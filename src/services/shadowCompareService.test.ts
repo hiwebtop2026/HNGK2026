@@ -55,6 +55,7 @@ import {
   SHADOW_VIEW_NAME,
   SHADOW_WINDOW_KEY,
   compareShadowGroup,
+  evaluateShadowHealth,
   getOldShadowBaseline,
   getShadowLog,
   isAnnualDomainGroupUid,
@@ -112,6 +113,7 @@ const entry = (overrides: Partial<ShadowCompareEntry> = {}): ShadowCompareEntry 
   error: null,
   request_id: 'req-test',
   skipped: false,
+  queried: true,
   ...overrides,
 });
 
@@ -531,6 +533,7 @@ describe('日志字段与隐私', () => {
         'error',
         'request_id',
         'skipped',
+        'queried',
       ].sort()
     );
 
@@ -592,11 +595,42 @@ describe('客户端自动关（kill switch 只停影子）', () => {
 
   it('skipped 不计入错误率/P95，不会触发 kill switch', () => {
     for (let i = 0; i < 100; i += 1) {
-      recordShadowEntry(entry({ group_uid: '', claim_source: 'none', skipped: true, old_ms: 1, new_ms: 0 }));
+      recordShadowEntry(
+        entry({ group_uid: '', claim_source: 'none', skipped: true, queried: false, old_ms: 1, new_ms: 0 })
+      );
     }
 
     expect(isShadowKillSwitchOn()).toBe(false);
     expect(isShadowEnabled()).toBe(true);
+  });
+
+  it('939 个年度域 uid 不进入健康分母', () => {
+    V7_ANNUAL_DOMAIN_UIDS.forEach(uid => {
+      recordShadowEntry(
+        entry({ group_uid: uid, claim_source: 'none', skipped: false, queried: false, old_ms: 1, new_ms: 0 })
+      );
+    });
+
+    const health = evaluateShadowHealth();
+    expect(health.samples).toBe(0);
+    expect(health.errorRate).toBe(0);
+    expect(health.p95DeltaMs).toBe(0);
+    expect(isShadowKillSwitchOn()).toBe(false);
+  });
+
+  it('年度域不稀释告警：939 条年度域 + 1 条查询失败仍按 100% 触发', () => {
+    V7_ANNUAL_DOMAIN_UIDS.forEach(uid => {
+      recordShadowEntry(
+        entry({ group_uid: uid, claim_source: 'none', skipped: false, queried: false, old_ms: 1, new_ms: 0 })
+      );
+    });
+    recordShadowEntry(entry({ group_uid: G_UID_A, ok: false, error: 'shadow_view_query_failed' }));
+
+    const health = evaluateShadowHealth();
+    expect(health.samples).toBe(1);
+    expect(health.errorRate).toBe(1);
+    expect(health.killed).toBe(true);
+    expect(isShadowKillSwitchOn()).toBe(true);
   });
 
   it('健康窗口不触发 kill switch', () => {

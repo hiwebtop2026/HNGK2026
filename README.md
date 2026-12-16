@@ -4,7 +4,8 @@
 >
 > `VITE_SHADOW_GROUP_UID=1` 时启用只读影子对比；未设置或其他值一律 off，`.github/workflows/deploy.yml` 不注入该变量。
 >
-> **启用前置：L1 生产迁移已放行，且 `v_major_scores_norm` 视图已上线**（列含 `group_uid / school_name / year / min_score`）。
+> **L2 目前只是管道，未运行**；启用前必须由 L1 给 `SchoolScore.groupUid/uidStatus` 赋值，把 v7 的 `anchored_*` 映射为 `anchored`、`unresolved` 映射为 `annual_domain`，并让 `v_major_scores_norm` 在 Exposed schema 上线且含 `group_uid/school_name/year/min_score` 四列。
+>
 > 视图未上线时 anon GET 返回 404（PGRST205），首次查询会触发客户端 kill switch。本仓库不建视图、不建表。
 > 影子只读、不写生产、不缓存；日志仅写浏览器 console 与 sessionStorage。
 

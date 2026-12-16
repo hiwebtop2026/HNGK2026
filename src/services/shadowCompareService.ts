@@ -61,6 +61,8 @@ export interface ShadowCompareEntry {
   request_id: string;
   /** 未拿到合法 group_uid（或 uid 格式未知）而跳过对比；不计入错误率/P95 */
   skipped: boolean;
+  /** 是否真正发出了视图查询；健康度分母只统计 queried=true */
+  queried: boolean;
 }
 
 /** sessionStorage 中额外保存 `ts`，仅用于 5 分钟窗口切分，不进入 console 日志 */
@@ -368,7 +370,11 @@ export function recordShadowEntry(entry: ShadowCompareEntry): void {
     error: entry.error,
     request_id: entry.request_id,
     skipped: entry.skipped,
+    queried: entry.queried,
   });
+
+  // 健康度只统计真正发出查询的条目：annual_domain / skipped 不进分母
+  if (!record.queried) return;
 
   const state = readWindowState();
   const samples = state.samples + 1;
@@ -383,8 +389,8 @@ export function recordShadowEntry(entry: ShadowCompareEntry): void {
 /** 评估当前窗口：错误率 >1% 或 P95 延迟增量 >50ms 时写 kill switch 并停止影子 */
 export function evaluateShadowHealth(now: number = Date.now()): ShadowHealth {
   const state = readWindowState();
-  // skipped 不计入错误率/P95，避免「无 uid 映射」把影子误关
-  const entries = getShadowLog().filter(entry => !entry.skipped && entry.ts >= state.startedAt);
+  // 分母只含真正发查询的条目；annual_domain/skipped 不稀释告警
+  const entries = getShadowLog().filter(entry => entry.queried && entry.ts >= state.startedAt);
   const samples = entries.length;
 
   if (samples === 0) {
@@ -579,13 +585,13 @@ export async function runShadowCompare(
   });
   const newMs = roundMs(nowMs() - newStarted);
 
-  const entries: ShadowCompareEntry[] = compared.map(({ queried, ...item }) => ({
+  const entries: ShadowCompareEntry[] = compared.map(item => ({
     ...item,
     old_ms: oldMs,
-    new_ms: item.skipped || !queried ? 0 : newMs,
+    new_ms: item.queried ? newMs : 0,
     // 只有真正查了视图的 anchored 组才可能计入失败
-    ok: queried ? error === null : true,
-    error: queried ? error : null,
+    ok: item.queried ? error === null : true,
+    error: item.queried ? error : null,
     request_id: requestId,
   }));
 
