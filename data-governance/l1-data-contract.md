@@ -1,9 +1,10 @@
-# L1 数据契约方案（修订版 v3，只方案不执行）
+# L1 数据契约方案（修订版 v4，只方案不执行）
 
 > 日期：2026-12-17　状态：**待审，未定稿**（对应数据侧 v7 冻结包）
 > 范围：只出方案。不改代码、不建表、不执行 SQL、不碰生产 DDL。
-> v0–v2 已按架构师 5 条设计点修订（join 进 admission 视图、ACL 定死 definer、491/1,359 并列、required nullable、#36 分批）。
-> **v3 新增**：§3.4 `group_code` 前导零/格式实测与比较 SQL；§3.5 `agm_reader` 在基表 RLS 下的可读性判据、检查 SQL 与结论（加策略不改 owner）；§4.2 增补第 17–19 项校验。
+> v0–v2 按架构师 5 条设计点修订（join 进 admission 视图、ACL 定死 definer、491/1,359 并列、required nullable、#36 分批）。
+> v3 新增：§3.4 `group_code` 前导零/格式实测与比较 SQL；§3.5 `agm_reader` RLS 可读性判据、检查 SQL 与结论（加策略不改 owner）；§4.2 第 17–19 项。
+> **v4 变更（本次）**：§3.3 上线顺序改为「建视图 → 授权 → 换身份验行数 → 才合 loader PR → 最后 REVOKE 基表」，并注明 Pages 合并即发布、先合 loader 会 404；§3.5 检查 SQL 标注为待架构师决定后再由用户执行。
 
 ---
 
@@ -129,7 +130,22 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 - `search_path`：`ALTER ROLE agm_reader SET search_path = pg_catalog, public;`，视图定义内所有对象**全限定**（`public.admission_scores` 等），防 definer 视图的 search_path 注入。
 - 视图属性：`SET (security_invoker = false, security_barrier = true)`；`REVOKE ALL ON <view> FROM PUBLIC` 后再 GRANT。
 - **definer 视图的 RLS 语义**：`agm_reader` 既非表 owner 也无 `BYPASSRLS`，因此**基表 RLS 对它仍生效**。当前基表 RLS 未启用（与现状一致，不改）；若将来启用 RLS，必须为 `agm_reader` 加 SELECT 策略，否则视图返回 0 行——此条写入上线检查。
-- **上线顺序（不可颠倒）**：建视图 → GRANT anon → loader 切到视图 → 生产验证 200 且行数一致 → 再 `REVOKE ALL ON admission_scores FROM anon, authenticated`。先 REVOKE 会直接打断现网。
+- **上线顺序（终稿，不可颠倒）**：
+
+| 步 | 动作 | 判定 / 说明 |
+| --- | --- | --- |
+| 1 | 装载映射表（离线 CSV，`(year, group_code)` 幂等） | 10,374 行 |
+| 2 | 建视图 `v_admission_scores_with_uid`（含内部视图） | 列见 §3.1 |
+| 3 | `GRANT SELECT` 给 anon / authenticated | 只授视图，不授基表 |
+| 4 | `NOTIFY pgrst, 'reload schema'` | 否则 schema cache 仍 404 |
+| 5 | **`SET LOCAL ROLE agm_reader` 验行数** | **必须 10,911；`year=2026` 必须 2,958**；不达标即停 |
+| 6 | **验行数通过后才合 loader PR** | 仅改 `TABLES.ADMISSION_SCORES` 一个常量 |
+| 7 | 线上确认视图 200 且行数一致 | 2026 = 6 页 |
+| 8 | 最后 `REVOKE ALL ON admission_scores FROM anon, authenticated` | 收口，可秒级回滚 |
+
+- **为什么不能先合 loader**：GitHub Pages 在 PR 合入 `main` 后**立即发布**；视图未建或未授权时线上直接 404，应用回退静态数据，属用户可见故障。视图+授权先落地，loader 后合，中间窗口页面仍走旧读法，无感知。
+- 第 5 步必须在**换身份**下执行（见 §3.5），用 postgres 身份计数会绕过 RLS，测不出 `agm_reader` 的真实可读性。
+- 第 8 步不得提前：`REVOKE` 早于 loader 合并会立即打断现网（旧代码仍读基表）。
 - 回滚：`GRANT SELECT ON admission_scores TO anon, authenticated;` 秒级恢复；视图可独立 DROP，不影响基表。
 
 ### 3.4 `group_code` 格式实测（join 前提）
@@ -186,6 +202,8 @@ WHERE a.year = 2026;
 
 
 ### 3.5 `agm_reader` 在基表 RLS 下能否读行
+
+> **执行约束**：本节三段只读检查 SQL 与第 4 段换身份验收 SQL **暂不执行**。待 v3 审定后由架构师决定是否交用户在生产只读执行；数据侧不自行执行、不代跑。
 
 **现状行为证据（2026-12-17 只读探测）**：anon 直接 GET `admission_scores` 返回 **10,911 行 = 全表行数**，说明当前 anon 未被 RLS 限制（RLS 关闭，或存在宽松策略）。但这**不能证明** definer 视图在 RLS 开启后仍可读——definer 视图以 `agm_reader` 身份访问基表，RLS 判定的是 `agm_reader` 而不是调用者。
 
@@ -255,7 +273,7 @@ ROLLBACK;
 
 1. 映射表按 `(year, group_code)` 幂等装载（TRUNCATE + COPY 或 upsert）；10,374 行。
 2. `v_admission_scores_with_uid` 为纯 LEFT JOIN 视图；`v_major_scores_norm` 为 `major_scores` 四列投影 + uid join。**不 UPDATE 任何基表**。
-3. 顺序：装映射表 → 建视图 → 授权 → `NOTIFY pgrst, 'reload schema'` → 只读探测 → 切 loader → 再收基表权限。
+3. 顺序按 §3.3 终稿：装映射表 → 建视图 → 授权 → `NOTIFY pgrst` → **`SET LOCAL ROLE agm_reader` 验行数（10,911 / 2026 2,958）** → 合 loader PR（Pages 自动发布）→ 线上验证 → 最后 REVOKE 基表。**验行数不通过不得合 loader。**
 
 ### 4.2 校验清单（staging 与生产各一次）
 
@@ -278,7 +296,7 @@ ROLLBACK;
 | 15 | `EXPLAIN` 视图 + `year=2026` | 扫描行数 ≈ 2,958，不得全表 10,911 |
 | 16 | `admission_scores.group_uid` 列 | 0（仍不存在） |
 | 17 | 2026 `group_code` 精确匹配映射表 | matched 2,958 / unmatched 0 |
-| 18 | **以 `agm_reader` 身份**读主视图 | 10,911（2026 = 2,958），不得为 0 |
+| 18 | **以 `agm_reader` 身份**读主视图（**合 loader PR 前的门禁**） | 10,911（2026 = 2,958），不得为 0 |
 | 19 | 视图 `group_uid` 空值分布 | 仅 `HL####` 537 行为 null，其余非 null |
 
 > 1,359 与 491：校验 6/7 用 1,359 口径（映射表全量）；491 仅出现在“legacy 静态集回退”说明中，不设校验门槛。
