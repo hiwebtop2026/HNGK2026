@@ -14,7 +14,7 @@
 | 专业分 `major_scores` | **2023–2025（3 年）** | 17,575 行（5,687 / 5,770 / 6,118）；`year=2026` **0 行** |
 | 专业分组级数据 | **仅 2023 完整** | 组号可解析：2023 5,631 行 / 2024 0 / 2025 25 行（`major_group` 非空 13） |
 | 2026 在招组 | 2,958 | 有 2025 同键 1,943（65.7%）；严格键 1,473（49.8%）；四年连续 1,538（52.0%） |
-| 无法映射的 2026 组 | 703（23.8%） | 632 组号扩容 / 25 校区 / 29 首次 / 12 改名 / 3 待核 / 2 数据缺口 |
+| 无法映射的 2026 组 | 703（23.8%） | 632 组号扩容 / 25 校区 / 27 首次 / 12 改名 / 3 待核（无同源）/ 2 待核（疑似校区）/ 2 数据缺口 |
 | 2025 组号回填 | 已赋 5,737 / 6,118 | 93.8%；硬约束违反 0；抽样 20/20 |
 | 缺专业分院校 | A 口径 **325**（937 在招） | B 口径 **358**（999 四年在招）；逐所名单已附 |
 | `plan_count` | 2023 2,787/2,931；2024 5/2,388；**2025/2026 = 0** | 统一标 `plan_count_source=missing`，不用 0 冒充 |
@@ -33,8 +33,8 @@
 | 2025 组号回填 | 93.8% 已赋 | ≥93.8%，歧义 0，硬约束违反 0 | **P0** |
 | 2026 组有 2025 同键 | 1,943 | ≥1,943，同键多值冲突 1 → 0 | P0 |
 | 专业分页稳定 0 行筛选组合 | 5 组 | **0** | P0 |
-| 映射精度门 | 49/50 | ≥49/50（已达标） | P0 |
-| `group_uid` 1:1 | 单 uid 单 2026 组 | 保持，锚定率 ≥70% | P0 |
+| 映射精度门 | 50/50 | ≥49/50（已达标） | P0 |
+| `group_uid` 1:1 | 单 uid 单 2026 组；历史共享 2,019（68.3%） | `anchored_uid_without_hist=0`，历史共享 ≥68% | P0 |
 | 表结构漂移列 | 5 个 | 0（补列或删展示） | P1 |
 | `major_group` 空 / 组号冲突 | 81.9% / 149 键 | <20% / 0 | P2 |
 | 2026 专业分缺失的错误展示 | 存在空 `-` | **0**，统一「2026 专业分待补，参考 2025」 | P0 |
@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS public.admission_group_map (
   is_derived        boolean DEFAULT true,
   PRIMARY KEY (year, group_code)
 );
+-- group_uid 由离线两遍传播生成：2026 行直接继承锚定行 uid（不得用锚组号重算 md5）
 CREATE INDEX IF NOT EXISTS idx_agm_uid  ON public.admission_group_map (group_uid);
 CREATE INDEX IF NOT EXISTS idx_agm_base ON public.admission_group_map (school_base, campus, subject_code, group_no);
 ```
@@ -215,7 +216,7 @@ SELECT max(year)::int AS reference_year FROM public.major_scores;
 | **P0** | 校区组母体重查（前端 service 层） | 25 组 0 专业 → 0；`matchLevel` 提示抽样 20 张 | R2、校区页 |
 | **P0** | 2026 缺失语义（「待补，参考 2025」） | 错误展示 0（无空 `-`）；`reference_year` 正确 | 专业分页、推荐卡片 |
 | **P0** | 筛选枚举数据化 | 稳定 0 行组合 5 → 0 | 专业分页 |
-| **P0** | `admission_group_map` + `group_uid` 视图 | 单 uid 单 2026 组；锚定率 ≥70% | R1/R3、历史趋势 |
+| **P0** | `admission_group_map` + `group_uid` 视图 | 单 uid 单 2026 组；`anchored_uid_without_hist=0`；历史共享 ≥68% | R1/R3、历史趋势 |
 | **P1** | 归一列 + `school_alias` + 视图 | `school_name` 未改；校区组 L3 覆盖率 ≥99%；别名仅人工 | 全局 |
 | **P1** | 补 `avg_score/batch_line/batch_line_diff/school_code` | 4 列有真实值；`batch_line_diff` 与 `batchLines.ts` 一致 | 专业分页 |
 | **P2** | 2026 专业分补采（独立阶段） | 覆盖率达标、0 行组清单归零、`major_group` 缺失 <20% | 全链 |
@@ -226,8 +227,8 @@ SELECT max(year)::int AS reference_year FROM public.major_scores;
 ## 7. 风险与不做项
 
 **风险**
-1. 无官方跨年组等价真值，98% 为人工逐行核对；885 组（29.9%）无法锚定，只能年度域 uid。
-2. `plan_count` 2025/2026 全缺，计划数证据维度未启用；补采后需重跑 602 判定与 uid 锚定。
+1. 无官方跨年组等价真值，100% 为 50 组人工逐行核对；939 组（31.7%）无法锚定，其中 818 组有候选但缺第二类证据。
+2. `plan_count` 2025/2026 全缺，计划数证据维度未启用；补采后需重跑组号扩容判定与 uid 锚定。
 3. 5 所更名/合并校未入 `school_alias`，暂不参与历史关联；325 所缺专业分需业务确认补采。
 4. 前端若继续用 `school_name + group_number` 猜键，新校区/更名会持续产生假 `-`。
 

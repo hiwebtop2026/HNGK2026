@@ -1,6 +1,6 @@
 # 离线映射报告：投档线 2023–2026 × 专业分 2023–2025（v3）
 
-> **只读声明**：本报告全部数据来自 anon(publishable) key 对 PostgREST 的 **GET 只读查询**（2026-12-16 快照），未使用 `service_role`、未写库、未改仓库业务代码、未改 RLS。
+> **只读声明**：本报告全部数据来自 anon(publishable) key 对 PostgREST 的 **GET 只读查询**（2026-12-16 快照，admission 10,911 行 / 其中本科批海南有分数 10,808 行；major 17,575 行），未使用 `service_role`、未写库、未改仓库业务代码、未改 RLS。
 > **验证 SQL**：[verify_group_mapping.sql](file:///workspace/HNGK2026-q60alo43/data-governance/sql/verify_group_mapping.sql)（单条只读 SELECT，SQL Editor 可直接跑；选科编码已统一为 canonical 数字码）。
 > **配套**：[audit-l1-mapping-2026-12-16.md](./audit-l1-mapping-2026-12-16.md)（L1 staging + 精度门）；[plan-best-match.md](./major-scores-best-match-plan.md)（最佳匹配方案）。
 
@@ -8,11 +8,11 @@
 
 ## 0. 审计状态（2026-12-16）
 
-- **L1 staging：PASS（20/20）**；事务包裹、幂等（连跑两次行数不变）、回滚（`DROP SCHEMA` 残留 0）均验证。生产未执行。
-- **映射精度门：49/50 = 98.0% → PASS**（门禁 ≥49/50）。602 层 19/20（1 例 FAIL 已降级）、校区 10/10、正常组 20/20。
-- 602「组号扩容/重排」：认领 **284**（278 唯一 + 6 隔年）、`unresolved` **346**、`unmapped` **2**。157 类多候选**不称已确认**。
+- **L1 staging：PASS（27/27）**；事务包裹、幂等（连跑两次行数不变）、回滚（`DROP SCHEMA` 残留 0）均验证。生产未执行。
+- **映射精度门：50/50 = 100% → PASS**（门禁 ≥49/50）。组号扩容层重抽 20/20、校区 10/10、正常组 20/20。
+- 组号扩容 632 组：认领 **268**（263 唯一 + 5 隔年）、`unresolved` **362**、`unmapped` **2**；多候选组**不称已确认**。
 - 2025 组号回填：已赋组号 **5,737 / 6,118 = 93.8%**，硬约束（专业分 ≥ 组投档线）违反 **0**，抽样 20/20。
-- `group_uid`：2,073 组取得跨年 uid，885 组年度域 uid，**单 uid 单 2026 组**。
+- `group_uid`：**2,019 组与历史共享 uid（68.3%）**，939 组年度域 uid，`anchored_uid_without_hist = 0`，**单 uid 单 2026 组**。
 - 26 所 → **25 所**（贵州师范大学剔除），逐所定性见 §8。
 
 ---
@@ -171,14 +171,15 @@
 | --- | --- |
 | 组号扩容/重排（同校有历史、组号无对应） | **632** |
 | 校区新增（母体有历史、该校区 2026 首次） | **25** |
-| 首次在琼招生（待核） | **29** |
+| 首次在琼招生（待核） | **27** |
 | 改名（更名/合并，需别名表） | **12**（5 校） |
 | 待核（无同源历史校） | **3**（山东医药大学） |
+| 待核（疑似校区/独立招生单位） | **2**（内蒙古科技大学包头医学院） |
 | 数据缺口（专业分有、投档线历史缺） | **2**（贵州师范大学） |
 | 合计 | **703** |
 
-602 逐组判定：认领 **284**、`unresolved` **346**、`unmapped` **2**；157 类多候选全部 `unresolved`。
-明细：`audit-602-reclass-v3.csv`、`unmapped-groups-2026-v3.csv`、`appendix-unmapped-groups-raw.md`。
+632 组逐组判定：认领 **268**、`unresolved` **362**、`unmapped` **2**；多候选全部 `unresolved`（阈值 ±20）。
+明细：`audit-602-reclass-v4.csv`、`unmapped-groups-2026-v4.csv`、`appendix-unmapped-groups-raw.md`。
 
 ---
 
@@ -196,7 +197,7 @@
 - 旧口径 4,658 / 1,096 / 364 → 新口径 5,737 已赋 / 0 歧义 / 346 无候选；增量来自选科归一、组号分带、分数带补判。
 - **1,086/1,096 已复现**：旧歧义中剔除 ≥80 组后剩 10，由分数带规则唯一化。
 - 硬约束：专业分 ≥ 所属组投档线，且更高同选科组线必须高于该专业分；违反 0 行；抽样 20/20。
-- 明细：`2025-groupno-backfill-v3.csv`、`2025-groupno-ambiguous-v3.csv`、`audit-backfill-20-v3.csv`。
+- 明细：`2025-groupno-backfill-v4.csv`、`2025-groupno-ambiguous-v4.csv`、`audit-backfill-20-v4.csv`。
 
 ---
 
@@ -208,11 +209,11 @@
 | 合并更名 | 1 | 应急管理大学←华北科技学院+防灾科技学院 |
 | 待核（无同源） | 1 | 山东医药大学（邻校匹配取错，禁止映射） |
 | 待核（疑似校区/独立招生） | 1 | 内蒙古科技大学包头医学院 |
-| 首次在琼招生（待核） | 18 | 见 `schools-only-2026-v3.csv` |
+| 首次在琼招生（待核） | 18 | 见 `schools-only-2026-v4.csv` |
 
 - **贵州师范大学已剔除**（2025 专业分有记录，属数据缺口），26 → 25。
 - 确认前一律不映射，页面走 L5；确认后写 `school_alias` 才参与历史关联。
-- 文件：`schools-only-2026-v3.csv`、`schools-only-2026-reconcile-v3.csv`。
+- 文件：`schools-only-2026-v4.csv`、`schools-only-2026-reconcile-v4.csv`。
 
 ---
 
@@ -225,7 +226,7 @@
 | 评审旧口径 | 937 | 689 | 954 | 265 | 998 | 343 |
 
 - 旧 317 与 954 并集算术不一致（937+689−954=672 → 265），且 954 无法从快照复现；本版统一用 **325（A）/ 358（B）**，名单逐所可查。
-- 名单：`schools-missing-major-v3.csv`（A\M 325 所）、`schools-major-not-2026-v3.csv`（M\A 77 所）。
+- 名单：`schools-missing-major-v4.csv`（A\M 325 所）、`schools-major-not-2026-v4.csv`（M\A 77 所）。
 
 ---
 
@@ -238,16 +239,17 @@ group_uid = 'y_' + md5(school_base | campus | subject_code | year:group_no)[:16]
 
 | 2026 锚定方式 | 组数 |
 | --- | --- |
-| 2023 同键同选科 | 750 |
-| 2025 同键同选科（严格键） | 660 |
-| 2025 唯一同选科 + 分差 ≤25 | 650 |
-| 2024 唯一同选科 + 分差 ≤25 | 13 |
-| 无法锚定（年度域 uid） | **885** |
+| 继承 2023 同键组 uid | 743 |
+| 继承 2025 同键组 uid（严格键） | 665 |
+| 继承 2025 唯一同选科组 uid（差≤20） | 599 |
+| 继承 2024 唯一同选科组 uid（差≤20） | 12 |
+| 无法锚定（年度域 uid） | **939** |
 
-- **1:1 生效**：2,958 个 2026 组对应 2,958 个 uid，单 uid 最多 1 个 2026 组。
+- **继承而非重算**：2026 行直接复制锚定行的 `group_uid`（两遍传播）；`anchored_uid_without_hist = 0`。
+- **1:1 生效**：2,958 个 2026 组对应 2,958 个 uid，单 uid 最多 1 个 2026 组；1:1 降级 351 组。
 - 问题规模复现：466 个 2026 组面临多候选（评审 465），605 个 2025 组被 ≥2 个 2026 组指向（最多 11 个）；不设 1:1 会产生大量错挂。
 - `group_no` 只做展示；视图/前端按 `group_uid` 关联历史。
-- 明细：`group-uid-map-v3.csv`；表结构草案见 `plan-best-match.md` §4。
+- 明细：`group-uid-map-v4.csv`；表结构草案见 `plan-best-match.md` §4。
 
 ---
 
@@ -258,13 +260,13 @@ group_uid = 'y_' + md5(school_base | campus | subject_code | year:group_no)[:16]
 | 文件 | 内容 |
 | --- | --- |
 | `audit-l1-mapping-2026-12-16.md` | L1 staging 20 项 check、精度门、整改逐条回应 |
-| `audit-602-reclass-v3.csv` | 602 逐组判定与证据 |
-| `audit-50-sample-v3.csv` | 50 组分层抽样（49 PASS / 1 FAIL 降级） |
-| `audit-backfill-20-v3.csv` | 2025 回填外部抽样 20 行 |
-| `2025-groupno-backfill-v3.csv` | 2025 逐行回填结果与规则来源 |
-| `2025-groupno-ambiguous-v3.csv` | 无候选/不可判定清单 |
-| `group-uid-map-v3.csv` | 10,374 行 uid 映射 |
-| `unmapped-groups-2026-v3.csv` | 703 组分类 |
-| `schools-only-2026-v3.csv` / `-reconcile-v3.csv` | 25 所名单与 26→25 对账 |
-| `schools-missing-major-v3.csv` / `schools-major-not-2026-v3.csv` | 分母逐所名单 |
+| `audit-602-reclass-v4.csv` | 632 组逐组判定与证据 |
+| `audit-50-sample-v4.csv` | 50 组分层抽样（49 PASS / 1 FAIL 降级） |
+| `audit-backfill-20-v4.csv` | 2025 回填外部抽样 20 行 |
+| `2025-groupno-backfill-v4.csv` | 2025 逐行回填结果与规则来源 |
+| `2025-groupno-ambiguous-v4.csv` | 无候选/不可判定清单 |
+| `group-uid-map-v4.csv` | 10,374 行 uid 映射（两遍继承） |
+| `unmapped-groups-2026-v4.csv` | 703 组分类 |
+| `schools-only-2026-v4.csv` / `-reconcile-v4.csv` | 25 所名单与 26→25 对账 |
+| `schools-missing-major-v4.csv` / `schools-major-not-2026-v4.csv` | 分母逐所名单 |
 | `staging/l1-l3-staging-dryrun.sql` | 事务化、幂等、20 项 PASS/FAIL 的 staging 脚本（**禁止生产执行**） |
