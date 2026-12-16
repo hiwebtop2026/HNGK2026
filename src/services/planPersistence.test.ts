@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   PLAN_SCHEMA_VERSION,
   PLAN_STORAGE_KEY,
@@ -215,5 +215,47 @@ describe('extractPlanInput', () => {
 
     expect(extracted).toEqual(source);
     expect(extracted.selectedSubjects).not.toBe(source.selectedSubjects);
+  });
+});
+
+describe('存储异常降级', () => {
+  it('sessionStorage.removeItem 抛错时 clearPersistedPlan 不抛出', () => {
+    const spy = vi.spyOn(window.Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('SecurityError: storage access denied');
+    });
+
+    try {
+      expect(() => clearPersistedPlan()).not.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('getItem 抛错时 readPlan 降级为 missing，不抛出', () => {
+    const spy = vi.spyOn(window.Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError: storage access denied');
+    });
+
+    try {
+      expect(readPlan(OWNER)).toEqual({ status: 'missing' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('setItem 抛错时 savePlan 返回 null，不抛出', () => {
+    const spy = vi.spyOn(window.Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+
+    try {
+      let saved: ReturnType<typeof savePlan> | undefined;
+      expect(() => {
+        saved = savePlan({ input: makeInput(), results: [makeResult(1)], ownerId: OWNER });
+      }).not.toThrow();
+      expect(saved).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
