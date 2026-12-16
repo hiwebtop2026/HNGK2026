@@ -17,8 +17,10 @@ import { normalizeSchoolName } from '../lib/schoolName';
 
 /** 开关环境变量名（值为字符串 '1' 时开启） */
 export const SHADOW_FLAG_KEY = 'VITE_SHADOW_GROUP_UID';
-/** 影子日志内存环：sessionStorage，只保留最近 100 条 */
+/** 影子日志内存环：sessionStorage 固定 100 槽位（键为 `<前缀>:<slot>`） */
 export const SHADOW_LOG_KEY = 'hngk_shadow_compare_log';
+/** 固定槽位游标：只保存 next/total，保证写入 O(1) */
+export const SHADOW_LOG_CURSOR_KEY = 'hngk_shadow_compare_cursor';
 /** 客户端自动关 kill switch：sessionStorage */
 export const SHADOW_KILL_KEY = 'hngk_shadow_kill_switch';
 /** 健康窗口元数据：sessionStorage（仅计数与起始时间，无个人数据） */
@@ -209,15 +211,54 @@ export function compareShadowGroup(
   };
 }
 
-export function getShadowLog(): ShadowLogRecord[] {
-  const raw = readSession(SHADOW_LOG_KEY);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ShadowLogRecord[]) : [];
-  } catch {
-    return [];
+/**
+ * 固定槽位内存环（O(1) 写入）：
+ * - 第 i 条日志写在 `hngk_shadow_compare_log:<slot>`，游标只保存 next/total 两个整数；
+ * - 每次写入只 setItem 一个槽位 + 一个游标，不 JSON.parse/stringify 整段数组，
+ *   避免日志本身把 5 分钟窗口的 P95 延迟抬高；
+ * - 读取时才按游标拼装最近 100 条，且只在健康度评估时发生。
+ */
+function readRingCursor(): { next: number; total: number } {
+  const raw = readSession(SHADOW_LOG_CURSOR_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { next?: unknown; total?: unknown };
+      if (Number.isInteger(parsed.next) && Number.isInteger(parsed.total)) {
+        const next = ((parsed.next as number) % SHADOW_LOG_LIMIT + SHADOW_LOG_LIMIT) % SHADOW_LOG_LIMIT;
+        return { next, total: Math.max(0, parsed.total as number) };
+      }
+    } catch {
+      // 游标损坏时从 0 重新开始覆盖
+    }
   }
+  return { next: 0, total: 0 };
+}
+
+export function getShadowLog(): ShadowLogRecord[] {
+  const { next, total } = readRingCursor();
+  const count = Math.min(total, SHADOW_LOG_LIMIT);
+  const records: ShadowLogRecord[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const slot = (next - count + i + SHADOW_LOG_LIMIT) % SHADOW_LOG_LIMIT;
+    const raw = readSession(`${SHADOW_LOG_KEY}:${slot}`);
+    if (!raw) continue;
+    try {
+      records.push(JSON.parse(raw) as ShadowLogRecord);
+    } catch {
+      // 单槽损坏忽略，不影响其余日志
+    }
+  }
+  return records;
+}
+
+function writeShadowSlot(record: ShadowLogRecord): void {
+  const { next, total } = readRingCursor();
+  const slot = next % SHADOW_LOG_LIMIT;
+  writeSession(`${SHADOW_LOG_KEY}:${slot}`, JSON.stringify(record));
+  writeSession(
+    SHADOW_LOG_CURSOR_KEY,
+    JSON.stringify({ next: (slot + 1) % SHADOW_LOG_LIMIT, total: total + 1 })
+  );
 }
 
 function readWindowState(): { startedAt: number; samples: number } {
@@ -232,7 +273,7 @@ function readWindowState(): { startedAt: number; samples: number } {
       // 状态损坏时直接重建窗口
     }
   }
-  return { startedAt: nowMs(), samples: 0 };
+  return { startedAt: Date.now(), samples: 0 };
 }
 
 /**
@@ -243,8 +284,7 @@ function readWindowState(): { startedAt: number; samples: number } {
  */
 export function recordShadowEntry(entry: ShadowCompareEntry): void {
   const record: ShadowLogRecord = { ...entry, ts: Date.now() };
-  const ring = [...getShadowLog(), record].slice(-SHADOW_LOG_LIMIT);
-  writeSession(SHADOW_LOG_KEY, JSON.stringify(ring));
+  writeShadowSlot(record);
 
   // 字段白名单：不含考生分数、选科、昵称、校名等任何可定位个人的信息
   console.info('[shadow_compare_log]', {
@@ -412,27 +452,29 @@ export async function runShadowCompare(
     // 视图不存在/报错/超时：只记日志，继续旧路径
     error = normalizeError(caught);
   }
+
+  // 对比本身也计入 new_ms；日志写入在计时结束之后，避免日志抬高 P95
+  const compared = validGroups.map(group => {
+    if (error) {
+      return {
+        group_uid: group.group_uid,
+        claim_source: 'none' as ShadowClaimSource,
+        score_diff: null,
+        name_hit_2023: false,
+      };
+    }
+    return compareShadowGroup(group, rows);
+  });
   const newMs = roundMs(nowMs() - newStarted);
 
-  const entries: ShadowCompareEntry[] = validGroups.map(group => {
-    const compared = error
-      ? {
-          group_uid: group.group_uid,
-          claim_source: 'none' as ShadowClaimSource,
-          score_diff: null,
-          name_hit_2023: false,
-        }
-      : compareShadowGroup(group, rows);
-
-    return {
-      ...compared,
-      old_ms: oldMs,
-      new_ms: newMs,
-      ok: error === null,
-      error,
-      request_id: requestId,
-    };
-  });
+  const entries: ShadowCompareEntry[] = compared.map(item => ({
+    ...item,
+    old_ms: oldMs,
+    new_ms: newMs,
+    ok: error === null,
+    error,
+    request_id: requestId,
+  }));
 
   entries.forEach(recordShadowEntry);
   return entries;
