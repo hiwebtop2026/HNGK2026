@@ -13,6 +13,15 @@ import { normalizeSchoolName } from '../lib/schoolName';
  * - 结果只进前端 console 与 sessionStorage 内存环，永不参与旧路径计算；
  * - 新路径失败/超时只记日志，旧路径结果不受影响；
  * - kill switch 优先于 flag，且只停影子，不影响主流程。
+ *
+ * v7 uid 口径（数据侧实测）：
+ * - 合法 uid：`^[gy]_[0-9a-f]{16}$`（18 位）；
+ * - 年度域 uid：`^y_[0-9a-f]{16}$`（无跨年历史）；
+ * - 锚定 uid：`^g_[0-9a-f]{16}$`；
+ * - 「939」是 unresolved 的**数量**，不是前缀；旧实现 `/^939\d{2}$/` 在 10,374 行里命中 0。
+ *
+ * 生产前置：`v_major_scores_norm` 尚未上线（anon GET 404 / PGRST205），
+ * 本 PR 不建视图、不建表；在 L1 迁移放行前不得启用影子。
  */
 
 /** 开关环境变量名（值为字符串 '1' 时开启） */
@@ -50,20 +59,38 @@ export interface ShadowCompareEntry {
   ok: boolean;
   error: string | null;
   request_id: string;
+  /** 未拿到合法 group_uid（或 uid 格式未知）而跳过对比；不计入错误率/P95 */
+  skipped: boolean;
 }
 
 /** sessionStorage 中额外保存 `ts`，仅用于 5 分钟窗口切分，不进入 console 日志 */
 export type ShadowLogRecord = ShadowCompareEntry & { ts: number };
 
+/**
+ * 旧路径的院校专业组快照。
+ *
+ * 注意：`group_code` 来自 `s.code`，是**年度域 6 位 group_code**（如 029207），
+ * 同一 group_uid 跨年可能对应不同 group_code，因此它**不是** v7 的 group_uid，
+ * 禁止直接用于 `.in('group_uid', …)`，也禁止由它反推 uid。
+ */
 export interface ShadowGroupSnapshot {
-  /** 院校专业组代码，也是旧路径的 group 身份（如 HL202） */
-  group_uid: string;
+  group_code: string;
   school_name: string;
   score2026?: number | null;
   score2025: number | null;
   score2024: number | null;
   score2023: number | null;
 }
+
+/**
+ * v7 group_uid 映射注入点：由数据侧按 (group_code, school_name, year) 解析。
+ * 拿不到 uid（返回 null）时，影子直接 no-op 并记 skipped。
+ */
+export type ShadowGroupUidResolver = (input: {
+  group_code: string;
+  school_name: string;
+  year: number;
+}) => string | null;
 
 export interface ShadowViewRow {
   group_uid: string;
@@ -73,13 +100,20 @@ export interface ShadowViewRow {
   [key: string]: unknown;
 }
 
-export type ShadowQuery = (groups: ShadowGroupSnapshot[]) => Promise<ShadowViewRow[]>;
+export interface ShadowQueryInput {
+  group_uids: string[];
+  school_names: string[];
+}
+
+export type ShadowQuery = (input: ShadowQueryInput) => Promise<ShadowViewRow[]>;
 
 export interface ShadowCompareOptions {
   requestId?: string;
   timeoutMs?: number;
   /** 测试注入用；生产走 staging 视图只读查询 */
   query?: ShadowQuery;
+  /** v7 映射解析器；未注入时使用 activeResolver（默认为空映射） */
+  resolveGroupUid?: ShadowGroupUidResolver;
 }
 
 export interface ShadowHealth {
@@ -140,16 +174,43 @@ export function isShadowEnabled(): boolean {
   return isShadowFlagOn();
 }
 
-/** 939 年度域 uid：这类组没有跨年历史，一律按「无历史」处理，禁止按名称认领 2023（L4） */
-export function isAnnualDomainGroupUid(groupUid: string): boolean {
-  if (!groupUid) return false;
-  const normalized = String(groupUid).trim().toUpperCase().replace(/^HL/, '');
-  return /^939\d{2}$/.test(normalized);
+/** v7 合法 uid：锚定 `g_` 或年度域 `y_`，均为 16 位小写 hex（合计 18 位） */
+export const SHADOW_GROUP_UID_PATTERN = /^[gy]_[0-9a-f]{16}$/;
+
+export function isShadowGroupUid(value: unknown): value is string {
+  return typeof value === 'string' && SHADOW_GROUP_UID_PATTERN.test(value);
 }
 
-/** 旧路径的对比基准：取最新一个有值的年度线 */
-export function getOldShadowBaseline(group: ShadowGroupSnapshot): { year: number; score: number } | null {
-  if (isAnnualDomainGroupUid(group.group_uid)) return null;
+/**
+ * 年度域 uid：`y_` + 16 位小写 hex。
+ *
+ * 「939」是 v7 payload 里 unresolved 的**数量**，不是前缀；
+ * 旧实现 `/^939\d{2}$/` 在 10,374 行里命中 0，切勿再用 group_code 规则判断年度域。
+ */
+export function isAnnualDomainGroupUid(groupUid: string): boolean {
+  return typeof groupUid === 'string' && /^y_[0-9a-f]{16}$/.test(groupUid);
+}
+
+/**
+ * v7 映射默认空实现。
+ * 数据侧未注入映射前，影子拿不到 group_uid → no-op（不发视图请求）并记 skipped，
+ * 避免现网 `v_major_scores_norm` 404（PGRST205）。
+ */
+export const emptyShadowGroupUidResolver: ShadowGroupUidResolver = () => null;
+
+let activeGroupUidResolver: ShadowGroupUidResolver = emptyShadowGroupUidResolver;
+
+/** 数据侧接入 v7 映射后注入；传 null 恢复为空映射（影子 no-op） */
+export function setShadowGroupUidResolver(resolver: ShadowGroupUidResolver | null): void {
+  activeGroupUidResolver = resolver ?? emptyShadowGroupUidResolver;
+}
+
+/** 旧路径的对比基准：取最新一个有值的年度线；年度域 uid 视为无历史 */
+export function getOldShadowBaseline(
+  group: ShadowGroupSnapshot,
+  groupUid?: string | null
+): { year: number; score: number } | null {
+  if (groupUid && isAnnualDomainGroupUid(groupUid)) return null;
   const candidates: Array<[number, number | null | undefined]> = [
     [2026, group.score2026],
     [2025, group.score2025],
@@ -173,26 +234,39 @@ function minScoreForYear(rows: ShadowViewRow[], year: number): number | null {
 
 /**
  * 单组对比（纯函数）：只决定认领来源与分差，不读取任何考生信息。
- * - claim_source=uid：staging 视图有该 group_uid 的行；
+ * - groupUid 非合法 v7 uid：不下结论、不猜历史，claim_source=none + skipped；
+ * - 年度域 `y_`：强制 none / 无分差 / name_hit_2023=false；
+ * - claim_source=uid：视图有该 group_uid 的行；
  * - claim_source=name：只有归一化校名能对上（L4 名称认领）；
  * - claim_source=none：都没有。
- * 939 年度域组强制 none / 无分差 / name_hit_2023=false。
  */
 export function compareShadowGroup(
   group: ShadowGroupSnapshot,
+  groupUid: string,
   newRows: ShadowViewRow[]
-): Pick<ShadowCompareEntry, 'group_uid' | 'claim_source' | 'score_diff' | 'name_hit_2023'> {
-  if (isAnnualDomainGroupUid(group.group_uid)) {
+): Pick<ShadowCompareEntry, 'group_uid' | 'claim_source' | 'score_diff' | 'name_hit_2023' | 'skipped'> {
+  if (!isShadowGroupUid(groupUid)) {
     return {
-      group_uid: group.group_uid,
+      group_uid: typeof groupUid === 'string' ? groupUid.slice(0, 64) : '',
       claim_source: 'none',
       score_diff: null,
       name_hit_2023: false,
+      skipped: true,
     };
   }
 
-  const baseline = getOldShadowBaseline(group);
-  const uidRows = newRows.filter(row => row.group_uid === group.group_uid);
+  if (isAnnualDomainGroupUid(groupUid)) {
+    return {
+      group_uid: groupUid,
+      claim_source: 'none',
+      score_diff: null,
+      name_hit_2023: false,
+      skipped: false,
+    };
+  }
+
+  const baseline = getOldShadowBaseline(group, groupUid);
+  const uidRows = newRows.filter(row => row.group_uid === groupUid);
   const targetName = normalizeSchoolName(group.school_name || '');
   const nameRows = targetName
     ? newRows.filter(row => normalizeSchoolName(row.school_name || '') === targetName)
@@ -208,11 +282,12 @@ export function compareShadowGroup(
   const scoreDiff = baseline && newScore !== null ? baseline.score - newScore : null;
 
   return {
-    group_uid: group.group_uid,
+    group_uid: groupUid,
     claim_source: picked.source,
     score_diff: scoreDiff,
     // 只有「按名称认领」且对比年度正好是 2023 时才算 L4 命中
     name_hit_2023: picked.source === 'name' && baseline?.year === 2023,
+    skipped: false,
   };
 }
 
@@ -302,6 +377,7 @@ export function recordShadowEntry(entry: ShadowCompareEntry): void {
     ok: entry.ok,
     error: entry.error,
     request_id: entry.request_id,
+    skipped: entry.skipped,
   });
 
   const state = readWindowState();
@@ -317,7 +393,8 @@ export function recordShadowEntry(entry: ShadowCompareEntry): void {
 /** 评估当前窗口：错误率 >1% 或 P95 延迟增量 >50ms 时写 kill switch 并停止影子 */
 export function evaluateShadowHealth(now: number = Date.now()): ShadowHealth {
   const state = readWindowState();
-  const entries = getShadowLog().filter(entry => entry.ts >= state.startedAt);
+  // skipped 不计入错误率/P95，避免「无 uid 映射」把影子误关
+  const entries = getShadowLog().filter(entry => !entry.skipped && entry.ts >= state.startedAt);
   const samples = entries.length;
 
   if (samples === 0) {
@@ -377,15 +454,14 @@ function createRequestId(): string {
 
 /**
  * 默认新路径查询：只读 staging 视图。
- * 同时按 group_uid 与归一化校名取数，用于区分「uid 认领」与「名称认领」。
+ * 只接受由 v7 映射解析出的合法 group_uid；绝不把旧路径的 6 位 group_code 传进来。
  */
-const defaultShadowQuery: ShadowQuery = async groups => {
+const defaultShadowQuery: ShadowQuery = async input => {
   if (!supabase) return [];
 
-  const uids = Array.from(new Set(groups.map(group => group.group_uid).filter(Boolean)));
-  const names = Array.from(
-    new Set(groups.map(group => normalizeSchoolName(group.school_name || '')).filter(Boolean))
-  );
+  const uids = Array.from(new Set(input.group_uids.filter(uid => isShadowGroupUid(uid))));
+  const names = Array.from(new Set(input.school_names.filter(Boolean)));
+  if (uids.length === 0) return [];
 
   const requests = [
     supabase
@@ -430,6 +506,9 @@ function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T> {
 /**
  * 执行一次影子对比。
  * 返回值为便于测试/调试的日志条目；调用方（旧路径）必须忽略它。
+ *
+ * 关键约束：`s.code` 是年度域 group_code，不是 v7 group_uid。
+ * 只有 resolver 解析出合法 uid 的组才进入视图查询；其余组 no-op 并记 skipped。
  */
 export async function runShadowCompare(
   groups: ShadowGroupSnapshot[],
@@ -438,44 +517,84 @@ export async function runShadowCompare(
   if (!isShadowEnabled()) return [];
   if (!supabase) return [];
 
-  const validGroups = groups.filter(group => group && typeof group.group_uid === 'string' && group.group_uid);
+  const validGroups = groups.filter(
+    group => group && typeof group.group_code === 'string' && group.group_code
+  );
   if (validGroups.length === 0) return [];
 
   const requestId = options.requestId ?? createRequestId();
+  const resolver = options.resolveGroupUid ?? activeGroupUidResolver;
+
   const oldStarted = nowMs();
   // 旧路径基准在内存中计算，这里只计量它本身的耗时，不改变任何旧逻辑
-  validGroups.forEach(group => getOldShadowBaseline(group));
+  const planned = validGroups.map(group => {
+    const baseline = getOldShadowBaseline(group);
+    let resolved: string | null = null;
+    try {
+      resolved = resolver({
+        group_code: group.group_code,
+        school_name: group.school_name,
+        year: baseline?.year ?? 0,
+      });
+    } catch {
+      // 映射异常同样按「拿不到 uid」处理
+      resolved = null;
+    }
+    return { group, uid: isShadowGroupUid(resolved) ? resolved : null, rawUid: resolved };
+  });
   const oldMs = roundMs(nowMs() - oldStarted);
 
+  const queryable = planned.filter(item => item.uid !== null);
   const newStarted = nowMs();
   let rows: ShadowViewRow[] = [];
   let error: string | null = null;
-  try {
-    const query = options.query ?? defaultShadowQuery;
-    rows = await withTimeout(query(validGroups), options.timeoutMs ?? SHADOW_TIMEOUT_MS);
-  } catch (caught) {
-    // 视图不存在/报错/超时：只记日志，继续旧路径
-    error = normalizeError(caught);
+  if (queryable.length > 0) {
+    try {
+      const query = options.query ?? defaultShadowQuery;
+      rows = await withTimeout(
+        query({
+          group_uids: Array.from(new Set(queryable.map(item => item.uid as string))),
+          school_names: Array.from(
+            new Set(queryable.map(item => normalizeSchoolName(item.group.school_name || '')).filter(Boolean))
+          ),
+        }),
+        options.timeoutMs ?? SHADOW_TIMEOUT_MS
+      );
+    } catch (caught) {
+      // 视图不存在/报错/超时：只记日志，继续旧路径
+      error = normalizeError(caught);
+    }
   }
 
   // 对比本身也计入 new_ms；日志写入在计时结束之后，避免日志抬高 P95
-  const compared = validGroups.map(group => {
-    if (error) {
+  const compared = planned.map(item => {
+    if (item.uid === null) {
+      // 无 uid / uid 格式未知：不下结论、不猜历史，不计入错误率
       return {
-        group_uid: group.group_uid,
+        group_uid: typeof item.rawUid === 'string' ? item.rawUid.slice(0, 64) : '',
         claim_source: 'none' as ShadowClaimSource,
         score_diff: null,
         name_hit_2023: false,
+        skipped: true,
       };
     }
-    return compareShadowGroup(group, rows);
+    if (error) {
+      return {
+        group_uid: item.uid,
+        claim_source: 'none' as ShadowClaimSource,
+        score_diff: null,
+        name_hit_2023: false,
+        skipped: false,
+      };
+    }
+    return compareShadowGroup(item.group, item.uid, rows);
   });
   const newMs = roundMs(nowMs() - newStarted);
 
   const entries: ShadowCompareEntry[] = compared.map(item => ({
     ...item,
     old_ms: oldMs,
-    new_ms: newMs,
+    new_ms: item.skipped ? 0 : newMs,
     ok: error === null,
     error,
     request_id: requestId,

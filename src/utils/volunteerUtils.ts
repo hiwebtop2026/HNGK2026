@@ -1060,10 +1060,11 @@ export async function filterSchoolsWithMajors(
   // L2 影子双读（默认关闭）：把本次方案用到的专业组快照交给影子对比。
   // 只读、fire-and-forget，不 await、不缓存、不参与后续任何计算；
   // flag 未开启时 startShadowCompare 直接返回，不会发出任何新路径请求。
+  // 注意：s.code 是年度域 group_code，不是 v7 group_uid；影子层必须经映射解析后才可查视图。
   // 快照只含专业组代码/校名/历年投档线，不包含考生分数、选科或账号信息。
   startShadowCompare(
     pendingSchools.map(s => ({
-      group_uid: s.code,
+      group_code: s.code,
       school_name: s.name,
       score2026: s.score2026 ?? null,
       score2025: s.score2025,
