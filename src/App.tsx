@@ -4,13 +4,24 @@ import { HomePage } from '@/pages/HomePage';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { PlanRestoreGate } from '@/components/PlanRestoreGate';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { requireModuleExport } from '@/utils/chunkReload';
 
 // 路由级代码分割：首页保持同步加载，其余页面按访问时加载，
 // 避免把分析/结果/专业分数/登录页的代码塞进首屏主包。
-const ResultPage = lazy(() => import('@/pages/ResultPage').then(m => ({ default: m.ResultPage })));
-const AuthPage = lazy(() => import('@/pages/AuthPage').then(m => ({ default: m.AuthPage })));
-const MajorScorePage = lazy(() => import('@/pages/MajorScorePage').then(m => ({ default: m.MajorScorePage })));
-const AnalysisPage = lazy(() => import('@/pages/AnalysisPage'));
+// 具名导出统一经 requireModuleExport：模块为空（preload 被拦截后 import 解析为 undefined）
+// 时抛可识别的 chunk 错误，交给 ErrorBoundary 的「每会话一次重载」处理。
+const ResultPage = lazy(() =>
+  import('@/pages/ResultPage').then(m => ({ default: requireModuleExport<typeof m.ResultPage>(m, 'ResultPage') }))
+);
+const AuthPage = lazy(() =>
+  import('@/pages/AuthPage').then(m => ({ default: requireModuleExport<typeof m.AuthPage>(m, 'AuthPage') }))
+);
+const MajorScorePage = lazy(() =>
+  import('@/pages/MajorScorePage').then(m => ({ default: requireModuleExport<typeof m.MajorScorePage>(m, 'MajorScorePage') }))
+);
+const AnalysisPage = lazy(() =>
+  import('@/pages/AnalysisPage').then(m => ({ default: requireModuleExport<typeof m.default>(m, 'default') }))
+);
 
 const APP_TITLE = '智能高考志愿助理';
 

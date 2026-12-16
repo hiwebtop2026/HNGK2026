@@ -4,8 +4,8 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
   CHUNK_RELOAD_STORAGE_KEY,
-  CHUNK_RELOAD_TTL_MS,
   chunkReloadRuntime,
+  requireModuleExport,
 } from '../utils/chunkReload';
 
 const CHUNK_MESSAGE =
@@ -15,16 +15,22 @@ function ChunkBomb(): ReactNode {
   throw new TypeError(CHUNK_MESSAGE);
 }
 
+/** 模拟 preload 被拦截后 lazy 的 import 解析为 undefined，再经 requireModuleExport 抛错 */
+function UndefinedModuleBomb(): ReactNode {
+  requireModuleExport(undefined, 'ResultPage');
+  return null;
+}
+
 function BusinessBomb(): ReactNode {
   throw new Error('昵称或密码错误');
 }
 
-const originalReload = chunkReloadRuntime.reload;
-let reloadMock: Mock<() => void>;
+const originalReplace = chunkReloadRuntime.replace;
+let replaceMock: Mock<(url?: string) => void>;
 
 beforeEach(() => {
-  reloadMock = vi.fn<() => void>();
-  chunkReloadRuntime.reload = reloadMock;
+  replaceMock = vi.fn<(url?: string) => void>();
+  chunkReloadRuntime.replace = replaceMock;
   window.sessionStorage.clear();
   // React 会把错误边界捕获的异常打到 console.error，测试里静音
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -32,68 +38,53 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  chunkReloadRuntime.reload = originalReload;
+  chunkReloadRuntime.replace = originalReplace;
   window.sessionStorage.clear();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-describe('ErrorBoundary · 发版窗口 chunk 加载失败', () => {
-  it('首次 chunk 失败：自动 reload 一次并写入防循环标记', () => {
-    render(
-      <ErrorBoundary>
-        <ChunkBomb />
-      </ErrorBoundary>
-    );
+function renderBoundary(child: ReactNode) {
+  return render(<ErrorBoundary>{child}</ErrorBoundary>);
+}
 
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).not.toBeNull();
+describe('ErrorBoundary · 发版窗口 chunk 加载失败（R1.1）', () => {
+  it('首次 chunk 失败：只自动重载一次，并显示「正在加载新版本…」', () => {
+    renderBoundary(<ChunkBomb />);
+
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe('1');
+    expect(screen.getByText('正在加载新版本…')).toBeTruthy();
   });
 
-  it('TTL 内第二次失败：不再 reload，显示「页面已更新，请刷新」与刷新按钮', () => {
-    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(Date.now()));
+  it('已自动重载过：不再 reload，落「页面已更新，请刷新」+ 刷新按钮', () => {
+    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, '1');
 
-    render(
-      <ErrorBoundary>
-        <ChunkBomb />
-      </ErrorBoundary>
-    );
+    renderBoundary(<ChunkBomb />);
 
-    expect(reloadMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
     expect(screen.getByText('页面已更新，请刷新')).toBeTruthy();
     expect(screen.getByRole('button', { name: '刷新页面' })).toBeTruthy();
   });
 
-  it('标记已过期：再次失败仍允许自动 reload', () => {
-    window.sessionStorage.setItem(
-      CHUNK_RELOAD_STORAGE_KEY,
-      String(Date.now() - CHUNK_RELOAD_TTL_MS - 1_000)
-    );
+  it('15s / 25s / 60s 后再次 404：仍然不 reload，仍是手动页', () => {
+    vi.useFakeTimers();
+    const t0 = new Date('2026-12-16T12:00:00Z').getTime();
+    vi.setSystemTime(t0);
+    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, '1');
 
-    render(
-      <ErrorBoundary>
-        <ChunkBomb />
-      </ErrorBoundary>
-    );
+    for (const elapsed of [15_000, 25_000, 60_000]) {
+      vi.setSystemTime(t0 + elapsed);
+      const view = renderBoundary(<ChunkBomb />);
 
-    expect(reloadMock).toHaveBeenCalledTimes(1);
+      expect(replaceMock).not.toHaveBeenCalled();
+      expect(screen.getByText('页面已更新，请刷新')).toBeTruthy();
+
+      view.unmount();
+    }
   });
 
-  it('点击「刷新页面」：清掉标记并手动 reload', () => {
-    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(Date.now()));
-
-    render(
-      <ErrorBoundary>
-        <ChunkBomb />
-      </ErrorBoundary>
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '刷新页面' }));
-
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBeNull();
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('sessionStorage 不可用：不自动重载，直接给「页面已更新，请刷新」兜底', () => {
+  it('sessionStorage 不可用：不自动重载，直接手动页', () => {
     const descriptor = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
     Object.defineProperty(window, 'sessionStorage', {
       configurable: true,
@@ -103,13 +94,9 @@ describe('ErrorBoundary · 发版窗口 chunk 加载失败', () => {
     });
 
     try {
-      render(
-        <ErrorBoundary>
-          <ChunkBomb />
-        </ErrorBoundary>
-      );
+      renderBoundary(<ChunkBomb />);
 
-      expect(reloadMock).not.toHaveBeenCalled();
+      expect(replaceMock).not.toHaveBeenCalled();
       expect(screen.getByText('页面已更新，请刷新')).toBeTruthy();
       expect(screen.getByRole('button', { name: '刷新页面' })).toBeTruthy();
     } finally {
@@ -117,15 +104,30 @@ describe('ErrorBoundary · 发版窗口 chunk 加载失败', () => {
     }
   });
 
+  it('点击「刷新页面」：走手动刷新，且不清除防循环标记', () => {
+    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, '1');
+    renderBoundary(<ChunkBomb />);
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新页面' }));
+
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe('1');
+  });
+
+  it('preload 非重载路径：模块 undefined 被识别为 chunk 错误，而不是 TypeError 进通用错误页', () => {
+    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, '1');
+
+    renderBoundary(<UndefinedModuleBomb />);
+
+    expect(screen.getByText('页面已更新，请刷新')).toBeTruthy();
+    expect(screen.queryByText('页面出现异常')).toBeNull();
+  });
+
   it('普通业务异常：保留原错误页，不触发 reload', () => {
-    render(
-      <ErrorBoundary>
-        <BusinessBomb />
-      </ErrorBoundary>
-    );
+    renderBoundary(<BusinessBomb />);
 
     expect(screen.getByText('页面出现异常')).toBeTruthy();
     expect(screen.queryByText('页面已更新，请刷新')).toBeNull();
-    expect(reloadMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
   });
 });

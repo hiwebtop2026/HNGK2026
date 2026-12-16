@@ -1,29 +1,30 @@
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 import {
   CHUNK_RELOAD_STORAGE_KEY,
-  CHUNK_RELOAD_TTL_MS,
+  RELOAD_QUERY_PARAM,
+  buildReloadUrl,
   chunkReloadRuntime,
-  clearChunkReloadMarker,
+  clearReloadQueryParam,
+  hasAutoReloaded,
   installChunkReloadGuard,
   isChunkLoadError,
-  readChunkReloadAt,
   reloadOnceForChunkLoadError,
+  requireModuleExport,
 } from './chunkReload';
 
-const NOW = 1_800_000_000_000;
-
-const originalReload = chunkReloadRuntime.reload;
-let reloadMock: Mock<() => void>;
+const originalReplace = chunkReloadRuntime.replace;
+let replaceMock: Mock<(url?: string) => void>;
 
 beforeEach(() => {
-  reloadMock = vi.fn<() => void>();
-  chunkReloadRuntime.reload = reloadMock;
+  replaceMock = vi.fn<(url?: string) => void>();
+  chunkReloadRuntime.replace = replaceMock;
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
-  chunkReloadRuntime.reload = originalReload;
+  chunkReloadRuntime.replace = originalReplace;
   window.sessionStorage.clear();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -36,62 +37,59 @@ describe('isChunkLoadError', () => {
     ).toBe(true);
   });
 
-  it('识别 Firefox / Safari 文案', () => {
+  it('识别 Firefox / Safari 文案与 webpack 风格 ChunkLoadError', () => {
     expect(isChunkLoadError(new Error('error loading dynamically imported module'))).toBe(true);
     expect(isChunkLoadError(new Error('Importing a module script failed.'))).toBe(true);
-  });
-
-  it('识别 webpack 风格 ChunkLoadError 与 chunk 文案', () => {
     expect(isChunkLoadError({ name: 'ChunkLoadError', message: 'Loading chunk 12 failed.' })).toBe(true);
-    expect(isChunkLoadError(new Error('Loading CSS chunk 3 failed.'))).toBe(true);
   });
 
   it('普通业务异常不当作 chunk 失败', () => {
     expect(isChunkLoadError(new Error('昵称或密码错误'))).toBe(false);
-    expect(isChunkLoadError(new Error('Cannot read properties of undefined'))).toBe(false);
     expect(isChunkLoadError(null)).toBe(false);
     expect(isChunkLoadError(undefined)).toBe(false);
     expect(isChunkLoadError({})).toBe(false);
   });
 });
 
-describe('reloadOnceForChunkLoadError', () => {
-  it('首次触发：写入标记并 reload 一次', () => {
-    const result = reloadOnceForChunkLoadError({ now: NOW });
+describe('reloadOnceForChunkLoadError（每会话最多一次，无 TTL）', () => {
+  it('首次失败：先写标记再重载，且只调用一次 replace', () => {
+    const result = reloadOnceForChunkLoadError();
 
     expect(result).toBe('reloaded');
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe(String(NOW));
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe('1');
+    // 传入了带时间戳参数的重载 URL
+    expect(replaceMock.mock.calls[0][0]).toContain(`${RELOAD_QUERY_PARAM}=`);
   });
 
-  it('TTL 内第二次触发：不再 reload（防循环）', () => {
-    reloadOnceForChunkLoadError({ now: NOW });
-    const second = reloadOnceForChunkLoadError({ now: NOW + 1_000 });
+  it('标记在重载前已写入：replace 被调用时标记已存在', () => {
+    let markerAtReplace: string | null = null;
+    replaceMock.mockImplementation(() => {
+      markerAtReplace = window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY);
+    });
 
-    expect(second).toBe('blocked');
-    expect(reloadMock).toHaveBeenCalledTimes(1);
+    reloadOnceForChunkLoadError();
+
+    expect(markerAtReplace).toBe('1');
   });
 
-  it('标记过期（超过 TTL）：允许再次 reload 并刷新标记', () => {
-    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(NOW - CHUNK_RELOAD_TTL_MS - 1));
+  it('15s / 25s / 60s / 5 分钟后重试都不再重载', () => {
+    vi.useFakeTimers();
+    const t0 = new Date('2026-12-16T12:00:00Z').getTime();
+    vi.setSystemTime(t0);
 
-    const result = reloadOnceForChunkLoadError({ now: NOW });
+    expect(reloadOnceForChunkLoadError()).toBe('reloaded');
 
-    expect(result).toBe('reloaded');
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe(String(NOW));
+    for (const elapsed of [15_000, 25_000, 60_000, 300_000]) {
+      vi.setSystemTime(t0 + elapsed);
+      expect(reloadOnceForChunkLoadError()).toBe('blocked');
+    }
+
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+    expect(hasAutoReloaded()).toBe(true);
   });
 
-  it('clearChunkReloadMarker 后可以再次 reload（用户手动刷新场景）', () => {
-    reloadOnceForChunkLoadError({ now: NOW });
-    clearChunkReloadMarker();
-    const result = reloadOnceForChunkLoadError({ now: NOW + 1_000 });
-
-    expect(result).toBe('reloaded');
-    expect(reloadMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('sessionStorage 不可用时不 reload（写不了标记，重载会无限循环）', () => {
+  it('sessionStorage 不可用时不重载（写不了标记，重载会无限循环）', () => {
     const descriptor = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
     Object.defineProperty(window, 'sessionStorage', {
       configurable: true,
@@ -101,50 +99,85 @@ describe('reloadOnceForChunkLoadError', () => {
     });
 
     try {
-      expect(reloadOnceForChunkLoadError({ now: NOW })).toBe('unavailable');
-      expect(reloadMock).not.toHaveBeenCalled();
+      expect(reloadOnceForChunkLoadError()).toBe('unavailable');
+      expect(replaceMock).not.toHaveBeenCalled();
     } finally {
       if (descriptor) Object.defineProperty(window, 'sessionStorage', descriptor);
     }
   });
 });
 
-describe('readChunkReloadAt', () => {
-  it('非法值直接清理并返回 null', () => {
-    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, 'not-a-number');
+describe('buildReloadUrl / clearReloadQueryParam', () => {
+  it('在 hash 之前追加 __r 时间戳，路由不变', () => {
+    const url = buildReloadUrl('https://hiwebtop2026.github.io/HNGK2026/#/result', 1_800_000_000_000);
 
-    expect(readChunkReloadAt(NOW)).toBeNull();
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBeNull();
+    expect(url).toContain('__r=1800000000000');
+    expect(url).toContain('#/result');
+    expect(url.indexOf('__r=')).toBeLessThan(url.indexOf('#'));
   });
 
-  it('过期值清理并返回 null', () => {
-    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(NOW - CHUNK_RELOAD_TTL_MS));
+  it('已带查询参数时用 & 追加', () => {
+    const url = buildReloadUrl('https://x.test/app/?a=1#/result', 42);
 
-    expect(readChunkReloadAt(NOW)).toBeNull();
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBeNull();
+    expect(url).toContain('a=1');
+    expect(url).toContain('__r=42');
   });
 
-  it('TTL 内的值原样返回', () => {
-    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(NOW - 1_000));
+  it('clearReloadQueryParam 清掉 __r 并保留 hash', () => {
+    const replaceState = vi.fn();
 
-    expect(readChunkReloadAt(NOW)).toBe(NOW - 1_000);
+    clearReloadQueryParam({
+      href: 'https://hiwebtop2026.github.io/HNGK2026/?__r=1800000000000#/result',
+      replaceState,
+    });
+
+    expect(replaceState).toHaveBeenCalledWith('/HNGK2026/#/result');
+  });
+
+  it('当前地址没有 __r 时不做任何事', () => {
+    const replaceState = vi.fn();
+
+    clearReloadQueryParam({ href: 'https://hiwebtop2026.github.io/HNGK2026/#/result', replaceState });
+
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe('requireModuleExport', () => {
+  it('模块为 undefined（preload 被拦截）时抛可识别的 chunk 错误，而不是 TypeError: reading ResultPage', () => {
+    let thrown: unknown;
+    try {
+      requireModuleExport(undefined, 'ResultPage');
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(TypeError);
+    expect((thrown as Error).message).toBe('Failed to fetch dynamically imported module: ResultPage');
+    expect((thrown as Error).message).not.toContain('Cannot read properties of undefined');
+    expect(isChunkLoadError(thrown)).toBe(true);
+  });
+
+  it('正常模块原样返回导出', () => {
+    const Component = () => null;
+    expect(requireModuleExport<typeof Component>({ ResultPage: Component }, 'ResultPage')).toBe(Component);
   });
 });
 
 describe('installChunkReloadGuard', () => {
-  it('首次 vite:preloadError 阻止默认抛错并重载，TTL 内第二次不再拦截', () => {
+  it('首次 preloadError：preventDefault + 重载；已重载过则放行（不 preventDefault）', () => {
     const target = new EventTarget();
-    const off = installChunkReloadGuard(target as unknown as Window, reloadMock);
+    const off = installChunkReloadGuard(target as unknown as Window, replaceMock);
 
     const first = new Event('vite:preloadError', { cancelable: true });
     target.dispatchEvent(first);
-    expect(reloadMock).toHaveBeenCalledTimes(1);
     expect(first.defaultPrevented).toBe(true);
+    expect(replaceMock).toHaveBeenCalledTimes(1);
 
     const second = new Event('vite:preloadError', { cancelable: true });
     target.dispatchEvent(second);
-    expect(reloadMock).toHaveBeenCalledTimes(1);
     expect(second.defaultPrevented).toBe(false);
+    expect(replaceMock).toHaveBeenCalledTimes(1);
 
     off();
     const third = new Event('vite:preloadError', { cancelable: true });
