@@ -93,6 +93,30 @@ describe('ErrorBoundary · 发版窗口 chunk 加载失败', () => {
     expect(reloadMock).toHaveBeenCalledTimes(1);
   });
 
+  it('sessionStorage 不可用：不自动重载，直接给「页面已更新，请刷新」兜底', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError');
+      },
+    });
+
+    try {
+      render(
+        <ErrorBoundary>
+          <ChunkBomb />
+        </ErrorBoundary>
+      );
+
+      expect(reloadMock).not.toHaveBeenCalled();
+      expect(screen.getByText('页面已更新，请刷新')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '刷新页面' })).toBeTruthy();
+    } finally {
+      if (descriptor) Object.defineProperty(window, 'sessionStorage', descriptor);
+    }
+  });
+
   it('普通业务异常：保留原错误页，不触发 reload', () => {
     render(
       <ErrorBoundary>
