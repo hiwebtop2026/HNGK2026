@@ -1,10 +1,11 @@
-# L1 数据契约方案（修订版 v4，只方案不执行）
+# L1 数据契约方案（修订版 v5，只方案不执行）
 
 > 日期：2026-12-17　状态：**待审，未定稿**（对应数据侧 v7 冻结包）
 > 范围：只出方案。不改代码、不建表、不执行 SQL、不碰生产 DDL。
 > v0–v2 按架构师 5 条设计点修订（join 进 admission 视图、ACL 定死 definer、491/1,359 并列、required nullable、#36 分批）。
 > v3 新增：§3.4 `group_code` 前导零/格式实测与比较 SQL；§3.5 `agm_reader` RLS 可读性判据、检查 SQL 与结论（加策略不改 owner）；§4.2 第 17–19 项。
-> **v4 变更（本次）**：§3.3 上线顺序改为「建视图 → 授权 → 换身份验行数 → 才合 loader PR → 最后 REVOKE 基表」，并注明 Pages 合并即发布、先合 loader 会 404；§3.5 检查 SQL 标注为待架构师决定后再由用户执行。
+> v4 变更：§3.3 上线顺序改为「建视图 → 授权 → 换身份验行数 → 才合 loader PR → 最后 REVOKE 基表」，并注明 Pages 合并即发布、先合 loader 会 404；§3.5 检查 SQL 标注为待架构师决定后再由用户执行。
+> **v5 变更（本次）**：§3.3 第 5 步与 §3.5 验收 SQL 明确必须 `BEGIN; … ROLLBACK;` 包裹（单条执行不生效）；第 8 步收口改为 `REVOKE ALL ... FROM PUBLIC, anon, authenticated`，基表与映射表两张都覆盖，ACL 矩阵同步标注含 PUBLIC。
 
 ---
 
@@ -119,8 +120,8 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 
 | 对象 | owner | anon | authenticated | service_role | agm_reader |
 | --- | --- | --- | --- | --- | --- |
-| `admission_scores`（表） | postgres | **REVOKE ALL** | **REVOKE ALL** | ALL（不变） | SELECT |
-| `admission_group_map`（表，内部） | postgres | **REVOKE ALL** | **REVOKE ALL** | ALL | SELECT |
+| `admission_scores`（表） | postgres | **REVOKE ALL**（含 PUBLIC） | **REVOKE ALL**（含 PUBLIC） | ALL（不变） | SELECT |
+| `admission_group_map`（表，内部） | postgres | **REVOKE ALL**（含 PUBLIC） | **REVOKE ALL**（含 PUBLIC） | ALL | SELECT |
 | `major_scores`（表） | postgres | SELECT（L1 保持） | SELECT | ALL | SELECT |
 | `v_admission_scores_with_uid`（视图） | **agm_reader** | **SELECT** | SELECT | SELECT | — |
 | `v_admission_group_map`（视图，内部） | agm_reader | **REVOKE ALL** | REVOKE ALL | SELECT | — |
@@ -138,15 +139,30 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 | 2 | 建视图 `v_admission_scores_with_uid`（含内部视图） | 列见 §3.1 |
 | 3 | `GRANT SELECT` 给 anon / authenticated | 只授视图，不授基表 |
 | 4 | `NOTIFY pgrst, 'reload schema'` | 否则 schema cache 仍 404 |
-| 5 | **`SET LOCAL ROLE agm_reader` 验行数** | **必须 10,911；`year=2026` 必须 2,958**；不达标即停 |
+| 5 | **`SET LOCAL ROLE agm_reader` 验行数**（必须 `BEGIN; … ROLLBACK;` 包裹） | **必须 10,911；`year=2026` 必须 2,958**；不达标即停 |
 | 6 | **验行数通过后才合 loader PR** | 仅改 `TABLES.ADMISSION_SCORES` 一个常量 |
 | 7 | 线上确认视图 200 且行数一致 | 2026 = 6 页 |
-| 8 | 最后 `REVOKE ALL ON admission_scores FROM anon, authenticated` | 收口，可秒级回滚 |
+| 8 | 最后 `REVOKE ALL ON TABLE ... FROM PUBLIC, anon, authenticated`（基表 + 映射表两张都收） | 收口，可秒级回滚 |
 
 - **为什么不能先合 loader**：GitHub Pages 在 PR 合入 `main` 后**立即发布**；视图未建或未授权时线上直接 404，应用回退静态数据，属用户可见故障。视图+授权先落地，loader 后合，中间窗口页面仍走旧读法，无感知。
 - 第 5 步必须在**换身份**下执行（见 §3.5），用 postgres 身份计数会绕过 RLS，测不出 `agm_reader` 的真实可读性。
 - 第 8 步不得提前：`REVOKE` 早于 loader 合并会立即打断现网（旧代码仍读基表）。
-- 回滚：`GRANT SELECT ON admission_scores TO anon, authenticated;` 秒级恢复；视图可独立 DROP，不影响基表。
+- **第 5 步的事务要求**：`SET LOCAL ROLE` 只在事务内有效，SQL Editor 里单条执行等于没换身份。必须整段执行：
+  ```sql
+  BEGIN;
+  SET LOCAL ROLE agm_reader;
+  SELECT count(*) FROM public.v_admission_scores_with_uid;                    -- 10,911
+  SELECT count(*) FROM public.v_admission_scores_with_uid WHERE year = 2026;  -- 2,958
+  ROLLBACK;
+  ```
+  返回 0 行或报权限错误都算不通过，不得合 loader PR。
+- **第 8 步的收口语句（终稿，两张表都要）**：
+  ```sql
+  REVOKE ALL ON TABLE public.admission_scores     FROM PUBLIC, anon, authenticated;
+  REVOKE ALL ON TABLE public.admission_group_map  FROM PUBLIC, anon, authenticated;
+  ```
+  只 revoke `anon/authenticated` 会漏掉 `PUBLIC` 继承路径（Supabase 初始化脚本可能对 `PUBLIC` 授予过默认权限）；`PUBLIC` 一旦持有 SELECT，前两步等于没做。
+- 回滚：`GRANT SELECT ON public.admission_scores TO anon, authenticated;` 秒级恢复（当前 `PUBLIC` 无表权限，无需恢复 `PUBLIC`）；视图可独立 DROP，不影响基表。
 
 ### 3.4 `group_code` 格式实测（join 前提）
 
@@ -264,6 +280,7 @@ ROLLBACK;
 ```
 
 5. 若检查发现 `relrowsecurity = false`：视图当前可读，但仍按上述加策略作防御，并把“以 `agm_reader` 计数 = 10,911”列为上线门禁（§4.2 第 18 项）。
+6. **第 4 段必须整段执行**：`SET LOCAL ROLE` 仅在事务内生效，单条执行不会切换身份，会以 postgres 身份返回 10,911，形成假通过。缺 `BEGIN`/`ROLLBACK` 的写法一律视为无效验收。
 
 ---
 
