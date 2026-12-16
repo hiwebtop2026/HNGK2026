@@ -12,4 +12,10 @@ interface ImportMetaEnv {
    * 改动需重新构建并发布 gh-pages 才生效。
    */
   readonly VITE_NICKNAME_LOGIN_MODE?: 'edge' | 'legacy';
+  /**
+   * L2 影子双读开关（默认 off）：
+   *   '1'  = 开启，只读对比 staging 视图 v_major_scores_norm，结果只进 console/sessionStorage
+   *   未设置或其他值 = 关闭（必须不发新路径请求）
+   */
+  readonly VITE_SHADOW_GROUP_UID?: string;
 }

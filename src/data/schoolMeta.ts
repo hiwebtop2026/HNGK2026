@@ -15,6 +15,10 @@ export interface SchoolScore {
   score2025: number | null;
   score2024: number | null;
   score2023: number | null;
+  /** v7 稳定组 uid（由数据层下发；旧静态数据没有该字段） */
+  groupUid?: string | null;
+  /** v7 uid 状态：锚定 / 年度域；缺失时影子按 skipped 处理 */
+  uidStatus?: 'anchored' | 'annual_domain' | null;
 }
 
 export interface RegionGroup {

@@ -19,6 +19,10 @@ export interface SchoolScore {
   score2023: number | null;
   groupNumber?: string | null;   // 院校专业组序号，如 (02)
   planCount?: number | null;     // 最近一年招生计划数
+  /** v7 稳定组 uid（由数据层下发；旧静态数据没有该字段） */
+  groupUid?: string | null;
+  /** v7 uid 状态：锚定 / 年度域；缺失时影子按 skipped 处理 */
+  uidStatus?: 'anchored' | 'annual_domain' | null;
 }
 
 // 专业推荐信息

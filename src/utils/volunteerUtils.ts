@@ -11,6 +11,7 @@ import { getBatchLine } from '../config/batchLines';
 import { scoreDistributionService, type ScoreDistribution } from '../services/scoreDistributionService';
 import { getUniversityWebsite } from '../data/universityWebsites';
 import { normalizeSchoolName as extractSchoolNameKey } from '../lib/schoolName';
+import { startShadowCompare } from '../services/shadowCompareService';
 export type { SchoolScore, MajorRecommendation };
 
 // 院校名归一实现已收敛到 src/lib/schoolName.ts；此处保留同名导出，
@@ -1055,6 +1056,25 @@ export async function filterSchoolsWithMajors(
       pendingSchools.push(s);
     }
   }
+
+  // L2 影子双读（默认关闭）：把本次方案用到的专业组快照交给影子对比。
+  // 只读、fire-and-forget，不 await、不缓存、不参与后续任何计算；
+  // flag 未开启时 startShadowCompare 直接返回，不会发出任何新路径请求。
+  // 注意：s.code 是年度域 group_code，不是 v7 group_uid；影子层必须经映射解析后才可查视图。
+  // 快照只含专业组代码/校名/历年投档线，不包含考生分数、选科或账号信息。
+  startShadowCompare(
+    pendingSchools.map(s => ({
+      group_code: s.code,
+      school_name: s.name,
+      // 只有数据层下发 v7 映射时才可对比；旧数据缺失即 skipped，绝不由 code 反推
+      groupUid: s.groupUid ?? null,
+      uidStatus: s.uidStatus ?? null,
+      score2026: s.score2026 ?? null,
+      score2025: s.score2025,
+      score2024: s.score2024,
+      score2023: s.score2023,
+    }))
+  );
 
   // majorRecommendations 已移出主生成路径：
   // - 该字段在全站 UI 中从未渲染，却会为每个志愿（约 30 个）额外发起一次

@@ -38,6 +38,8 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           # 注意：VITE_ 前缀变量会被 Vite 内联进客户端产物，只能放公开值。
+          # L2 影子双读开关 VITE_SHADOW_GROUP_UID 故意不在此注入：
+          # 未注入 = undefined = off，禁止在生产部署中开启。
           # service_role / 邮件服务(SendGrid、Resend)等密钥一律不得在此注入。
 
       - name: Deploy to gh-pages
