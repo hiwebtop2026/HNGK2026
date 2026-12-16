@@ -356,7 +356,6 @@ function readWindowState(): { startedAt: number; samples: number } {
  */
 export function recordShadowEntry(entry: ShadowCompareEntry): void {
   const record: ShadowLogRecord = { ...entry, ts: Date.now() };
-  writeShadowSlot(record);
 
   // 字段白名单：不含考生分数、选科、昵称、校名等任何可定位个人的信息
   console.info('[shadow_compare_log]', {
@@ -373,8 +372,10 @@ export function recordShadowEntry(entry: ShadowCompareEntry): void {
     queried: entry.queried,
   });
 
-  // 健康度只统计真正发出查询的条目：annual_domain / skipped 不进分母
+  // annual_domain / skipped 不占 100 槽日志环，避免把失败条目挤掉导致 kill 失效
   if (!record.queried) return;
+
+  writeShadowSlot(record);
 
   const state = readWindowState();
   const samples = state.samples + 1;

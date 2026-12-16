@@ -654,6 +654,25 @@ describe('客户端自动关（kill switch 只停影子）', () => {
     expect(isShadowKillSwitchOn()).toBe(true);
   });
 
+  it('1 条失败先写、939 条年度域后写，失败不被挤出（samples=1 / killed=true）', () => {
+    recordShadowEntry(entry({ group_uid: G_UID_A, ok: false, error: 'shadow_view_query_failed' }));
+    V7_ANNUAL_DOMAIN_UIDS.forEach(uid => {
+      recordShadowEntry(
+        entry({ group_uid: uid, claim_source: 'none', skipped: false, queried: false, old_ms: 1, new_ms: 0 })
+      );
+    });
+
+    const log = getShadowLog();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ group_uid: G_UID_A, ok: false, queried: true });
+
+    const health = evaluateShadowHealth();
+    expect(health.samples).toBe(1);
+    expect(health.errorRate).toBe(1);
+    expect(health.killed).toBe(true);
+    expect(isShadowKillSwitchOn()).toBe(true);
+  });
+
   it('健康窗口不触发 kill switch', () => {
     for (let i = 0; i < 100; i += 1) {
       recordShadowEntry(entry({ group_uid: V7_ANCHORED_UIDS[i], old_ms: 1, new_ms: 2 }));

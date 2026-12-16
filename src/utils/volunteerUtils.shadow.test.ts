@@ -259,7 +259,8 @@ describe('志愿生成路径接入 L2 影子双读', () => {
 
     expect(viewCalls()).toEqual([]);
     expect(results.length).toBeGreaterThan(0);
-    expect(getShadowLog().every(item => item.skipped)).toBe(true);
+    // annual/skipped 不占日志环
+    expect(getShadowLog()).toEqual([]);
   });
 
   it('新路径视图报错时旧结果正常，仅记 error 日志', async () => {
