@@ -1,4 +1,4 @@
-# L1 数据契约方案（修订版 v9，只方案不执行）
+# L1 数据契约方案（修订版 v10，只方案不执行）
 
 > 日期：2026-12-17　状态：**待审，未定稿**（对应数据侧 v7 冻结包）
 > 范围：只出方案。不改代码、不建表、不执行 SQL、不碰生产 DDL。
@@ -12,7 +12,12 @@
 > P0-3 §3.4 更正短码口径（115 个短码**参与 join**，仅 537 行 `HL####` 为 null；115 对同数字码需带选科区分）；
 > P1-4 回滚前 ACL 快照；P1-5 补 `GRANT USAGE ON SCHEMA public`；P1-6 RLS 状态改为“未知，一律加策略”；P1-7 `NOTIFY` 后轮询 schema cache；
 > 决定-8：收口**只收映射表**，不 revoke `admission_scores`（v8 中对应第 10 步）。
-> **v9 变更（本次，2 P0 + 2 清理）**：
+> **v10 变更（本次）**：
+> ① §4.3 **删除生产 snapshot 表 / `staging_l1` / `INSERT ... objs` CTE**，改为 DDL 前一条**只读 SELECT** 生成 `restore_sql` 文本（每行一条 `GRANT ... [WITH GRANT OPTION]`，PUBLIC → `TO PUBLIC`，owner 行跳过），由操作人另存为 `acl-restore-<timestamp>.sql`，回滚直接执行该文件；不建表、不写生产。
+> ② staging 演练固定在**独立 staging 库**，对象为第 10 步实际撤销的 **2 个**（`admission_group_map`、`v_admission_group_map`），`admission_scores` 与主视图不计入差异。
+> ③ §3.3 四条件中的“三表策略”改为“**两表**”。
+> ④ 定稿目录执行 `chmod -R a-w`，`VERSION` 在 PASS 前保持 `frozen-candidate`。
+> v9 变更（已被 v10 取代）：
 > ① §4.3 恢复语句改为**从存档快照表生成**（不再读当前 `relacl`），补 `WITH GRANT OPTION` 与 PUBLIC 条件 `grantee_oid = 0 OR grantee_name <> owner`，并加 staging 演练「快照 → REVOKE → 恢复 → `aclexplode` 集合比对」；
 > ② §3.3 第 4 步强制 `BEGIN; … COMMIT;` 包裹（`SET LOCAL ROLE` 才生效），`CREATE VIEW` 后 `RESET ROLE` 再 `REVOKE CREATE`，同事务提交；
 > ③ §4.1 删除 `v_major_scores_norm` 与“三表 GRANT SELECT”，本批只有主视图、只授两张表；
@@ -235,7 +240,7 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
   ① 所有直读迁到视图并上线验证（含上条 1、2 两处）；
   ② 外部 BI/脚本调用方书面确认或已迁移；
   ③ ACL 快照已存档（§4.3），回滚脚本演练通过；
-  ④ `agm_reader` 三表策略与换身份计数门禁（§4.2 第 18 项）连续两次通过。
+  ④ `agm_reader` **两表**策略与换身份计数门禁（§4.2 第 19 项）连续两次通过。
 - 回滚：按 §4.3 快照恢复；本次对 `admission_scores` **无权限变更**，无需恢复 anon 授权；视图可独立 DROP。
 
 ### 3.4 `group_code` 格式实测（join 前提）
@@ -449,109 +454,77 @@ ROLLBACK;
 
 ### 4.3 回滚
 
-**回滚前必须先做 ACL 快照**：只查 4 个角色的 SELECT 不够——第 10 步是 `REVOKE ALL ... FROM PUBLIC`，必须用 `aclexplode` 记录 **grantee=0（PUBLIC）与全部权限**，覆盖基表、映射表和视图。
+**回滚前先生成 `restore_sql` 文件**（不建表、不写生产、不依赖 `staging_l1`）。在**执行第 10 步 REVOKE 之前**，用下面这条只读 SELECT 生成恢复脚本，把 `restore_sql` 列导出为 `acl-restore-<YYYYMMDD-HHMMSS>.sql`，存档到附件/共享目录；回滚时直接执行该文件。
 
 ```sql
--- 只读快照：执行任何 REVOKE 之前跑，结果存档
-WITH objs(obj) AS (VALUES
-  ('public.admission_scores'),
-  ('public.admission_group_map'),
-  ('public.v_admission_scores_with_uid'),
-  ('public.v_admission_group_map')
-)
-SELECT o.obj,
-       pg_get_userbyid(c.relowner) AS owner,
-       CASE WHEN a.grantee = 0 THEN 'PUBLIC'
-            ELSE pg_get_userbyid(a.grantee) END AS grantee,
-       a.privilege_type,
-       a.is_grantable
-FROM objs o
-JOIN pg_class c ON c.oid = to_regclass(o.obj)
-CROSS JOIN LATERAL aclexplode(
-  COALESCE(c.relacl, acldefault('r', c.relowner))
-) AS a
-ORDER BY o.obj, grantee, a.privilege_type;
-```
-
-> 说明：`relacl IS NULL` 表示“只有 owner 的默认权限”，此时 `acldefault('r', relowner)` 会还原 owner 的 `arwdDxt`，**PUBLIC 不会有任何权限**；`grantee = 0` 即 PUBLIC。
-
-**快照必须落表存档**（不能只截图；恢复语句只从存档读，绝不读当前 `relacl`，否则 REVOKE 后生成的是“当前状态”）：
-
-```sql
--- 快照表（staging 演练与生产共用；只读归档，不参与业务）
-CREATE TABLE IF NOT EXISTS staging_l1.acl_snapshot (
-  obj            text NOT NULL,
-  owner          text NOT NULL,
-  grantee_oid    oid  NOT NULL,          -- 0 = PUBLIC
-  grantee_name   text NOT NULL,          -- 'PUBLIC' 或角色名
-  privilege_type text NOT NULL,
-  is_grantable   boolean NOT NULL,
-  taken_at       timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (obj, grantee_oid, privilege_type)
-);
-
-INSERT INTO staging_l1.acl_snapshot (obj, owner, grantee_oid, grantee_name, privilege_type, is_grantable)
-SELECT o.obj,
-       pg_get_userbyid(c.relowner),
-       a.grantee,
-       CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
-       a.privilege_type,
-       a.is_grantable
-FROM objs o
-JOIN pg_class c ON c.oid = to_regclass(o.obj)
-CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) AS a;
-```
-
-**由存档快照生成恢复语句**（注意 PUBLIC 必须保留：`grantee_oid = 0` 单独判定，不能用 `grantee_name <> owner`，否则 `'PUBLIC' <> owner` 为真但 owner 行的 `NULL` 参与比较会漏条）：
-
-```sql
+-- 只读：为第 10 步实际撤销的 2 个对象生成恢复脚本
+-- 输出每行一条 GRANT；PUBLIC 输出为 TO PUBLIC；owner 自身权限不输出
 SELECT format('GRANT %s ON %s TO %s%s;',
-              s.privilege_type,
-              s.obj,
-              CASE WHEN s.grantee_oid = 0 THEN 'PUBLIC' ELSE quote_ident(s.grantee_name) END,
-              CASE WHEN s.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
-FROM staging_l1.acl_snapshot s
-WHERE s.grantee_oid = 0                      -- PUBLIC 必须显式保留
-   OR s.grantee_name IS DISTINCT FROM s.owner -- 非 owner 的授权
-ORDER BY 1;
+              a.privilege_type,
+              o.obj,
+              CASE WHEN a.grantee = 0 THEN 'PUBLIC'
+                   ELSE quote_ident(pg_get_userbyid(a.grantee)) END,
+              CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END) AS restore_sql
+FROM (VALUES ('public.admission_group_map'),
+             ('public.v_admission_group_map')) AS o(obj)
+JOIN pg_class c ON c.oid = to_regclass(o.obj)
+CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) AS a
+WHERE a.grantee = 0                                  -- PUBLIC（grantee=0），必须保留
+   OR pg_get_userbyid(a.grantee) IS DISTINCT FROM pg_get_userbyid(c.relowner)
+ORDER BY o.obj, 3, 1;
 ```
 
-**staging 演练（必须做，不通过不上生产）**：
+- **为什么只用这一条**：`relacl IS NULL` 时 `acldefault('r', relowner)` 会补出 owner 的默认权限，条件里跳过 owner，只输出真正的对外授权；`grantee = 0` 单独判 PUBLIC，避免 `NULL <> owner` 把 PUBLIC 漏掉。
+- **输出为空**：说明两个对象当前只有 owner 权限，仍要落一个只含注释的文件（记录“无需恢复”+ 时间戳），保持审计链完整。
+- **文件校验**：保存后 `sha256sum acl-restore-*.sql` 记入变更单，回滚前后各算一次，确保执行的就是存档那份。
+- **执行顺序不可颠倒**：先生成并保存文件，再 REVOKE；REVOKE 之后 `relacl` 已变，再生成就是“当前状态”。
 
-```sql
--- ① 快照（上面 INSERT）
--- ② 执行生产将要做的那几条 REVOKE
--- ③ 按 ② 生成的语句逐条 GRANT 恢复
--- ④ 集合比对：快照 vs 当前 aclexplode，期望 0 行差异
-WITH cur AS (
-  SELECT o.obj,
-         pg_get_userbyid(c.relowner) AS owner,
-         a.grantee AS grantee_oid,
-         CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee_name,
-         a.privilege_type, a.is_grantable
-  FROM (VALUES ('public.admission_group_map'), ('public.v_admission_group_map')) o(obj)
-  JOIN pg_class c ON c.oid = to_regclass(o.obj)
-  CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) AS a
-)
-SELECT * FROM (
-  SELECT obj, grantee_oid, grantee_name, privilege_type, is_grantable FROM staging_l1.acl_snapshot
-  EXCEPT
-  SELECT obj, grantee_oid, grantee_name, privilege_type, is_grantable FROM cur
-) d
-UNION ALL
-SELECT * FROM (
-  SELECT obj, grantee_oid, grantee_name, privilege_type, is_grantable FROM cur
-  EXCEPT
-  SELECT obj, grantee_oid, grantee_name, privilege_type, is_grantable FROM staging_l1.acl_snapshot
-) d2;
--- 期望：0 行。非 0 说明恢复不完整（含 WITH GRANT OPTION 或 PUBLIC 丢失）。
+**staging 演练（独立 staging 库，对象固定 2 个，用文件 diff 判定）**
+
+```bash
+# 环境：独立 staging 库，psql 可用；对象只涉及 admission_group_map / v_admission_group_map
+export PGURL='postgresql://.../staging'
+
+# ① 基线：生成恢复脚本（只读），同时留一份“恢复前授权清单”
+psql "$PGURL" -At -c "SELECT format('GRANT %s ON %s TO %s%s;', a.privilege_type, o.obj,
+  CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END,
+  CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
+  FROM (VALUES ('public.admission_group_map'),('public.v_admission_group_map')) o(obj)
+  JOIN pg_class c ON c.oid=to_regclass(o.obj)
+  CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r',c.relowner))) a
+  WHERE a.grantee=0 OR pg_get_userbyid(a.grantee) IS DISTINCT FROM pg_get_userbyid(c.relowner)
+  ORDER BY 1" > acl-restore-$(date +%Y%m%d-%H%M%S).sql
+cp acl-restore-*.sql acl-before.txt
+
+# ② 执行第 10 步同样的两条 REVOKE
+psql "$PGURL" -c "REVOKE ALL ON TABLE public.admission_group_map   FROM PUBLIC, anon, authenticated;"
+psql "$PGURL" -c "REVOKE ALL ON TABLE public.v_admission_group_map FROM PUBLIC, anon, authenticated;"
+
+# ③ 执行存档的恢复文件
+psql "$PGURL" -f acl-restore-*.sql
+
+# ④ 再生成一次，与恢复前逐字节比对，期望 diff 为空
+psql "$PGURL" -At -c "SELECT format('GRANT %s ON %s TO %s%s;', a.privilege_type, o.obj,
+  CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END,
+  CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
+  FROM (VALUES ('public.admission_group_map'),('public.v_admission_group_map')) o(obj)
+  JOIN pg_class c ON c.oid=to_regclass(o.obj)
+  CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r',c.relowner))) a
+  WHERE a.grantee=0 OR pg_get_userbyid(a.grantee) IS DISTINCT FROM pg_get_userbyid(c.relowner)
+  ORDER BY 1" > acl-after.txt
+diff acl-before.txt acl-after.txt && echo "ACL RESTORE OK"
 ```
+
+- 比对对象只有 2 个；`admission_scores` 与主视图**不撤销、不参与**。
+- 生成与比对用的是同一条只读查询，输出串已包含 `grantee`、`privilege`、`WITH GRANT OPTION`，逐字节相等即等价于 `aclexplode` 集合相等。
+- `diff` 非空说明恢复不完整（常见：PUBLIC 行被 `NULL <> owner` 过滤、或漏了 `WITH GRANT OPTION`）。
+- 演练不建任何表、不写业务数据；`acl-before.txt` / `acl-after.txt` / `acl-restore-*.sql` 三份文件随变更单存档。
 
 | 变更 | 回滚 | 影响 |
 | --- | --- | --- |
 | 建视图 | `DROP VIEW` | 无 |
 | loader 切视图 | `git revert` 单点常量 | 无数据变更 |
-| REVOKE 映射表 | 按快照逐条 `GRANT`（不写死 `GRANT SELECT TO anon`，以快照为准） | 秒级 |
+| REVOKE 映射表 | 执行存档的 `acl-restore-<timestamp>.sql`（不写死 `GRANT SELECT TO anon`） | 秒级 |
 | 映射表 | `DROP TABLE admission_group_map` | 不影响基表 |
 | `admission_scores` | **无操作**（本次不 revoke） | 无 |
 | `agm_reader` 的 `GRANT` | 授权为新增（USAGE + 两张基表 SELECT，`CREATE` 已回收），回滚 = `REVOKE USAGE` + `REVOKE SELECT ON 两张表`；执行前先跑快照确认原本无权限 | 只影响新视图，不影响现网 |
@@ -559,7 +532,7 @@ SELECT * FROM (
 ### 4.4 验收
 
 - **23 项全 PASS**（§4.2）；staging 与生产数字一致（2,958 / 2,019 / 939 / 0 跨校 / uid 1:2 恰 6 对）。
-- ACL 演练通过：快照 → REVOKE → 按存档恢复 → `aclexplode` 集合比对 **0 行差异**（含 PUBLIC 与 `WITH GRANT OPTION`）。
+- ACL 演练通过：生成 `restore_sql` 文件 → REVOKE 2 个对象 → 执行该文件 → 前后输出 `diff` 为空（含 PUBLIC 与 `WITH GRANT OPTION`）。
 - loader 页数与 URL 长度：改造前后各年页数相同（2026 = 6 页），单页 URL 增幅 <5%。
 - 视图不可用时 fail-open，页面行为与现状一致（无新增空 `-`）。
 - `annual_domain` 行在历史聚合中被跳过，抽 20 条日志复核。
