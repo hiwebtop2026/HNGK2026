@@ -80,7 +80,7 @@
 
 | | 方案 | 内容 | 影响面 | 回滚 |
 | --- | --- | --- | --- | --- |
-| **数据侧根治（推荐）** | P1：`major_scores` 增 `school_base`，建 `school_alias(alias, school_base)`；专业分查询改按 `school_base` + 年级覆盖查（走 `v_major_scores_norm`） | 校区 → 母体自动归并，L3 成为常规路径而非补丁 | 专业召回扩大；不改分数、不改档位 | 删列/删表；视图 `DROP VIEW` |
+| **数据侧根治（推荐）** | P1：`major_scores` 增 `school_base/campus`（**`school_name` 原列保留不动**），建 `school_alias(alias, school_base, campus)`；新增 `v_major_scores_norm` 视图供前端查询 | 校区 → 母体自动归并，L3 成为常规路径而非补丁；历史行零改写 | 专业召回扩大；不改分数、不改档位 | 删列/删表；`DROP VIEW`；`school_name` 未动，天然可回 |
 | **前端最小修复（先上）** | P0：`majorScoreService` 在 0 行时，用“去掉末尾非数字括号”的母体名重查一次，并在返回结果加 `match_level: 'parent_school'` | 仅 service 层，`filterSchoolsAsync` 判断逻辑不动；实测可补 25 组 | 只是把 L5 变 L3；UI 需展示提示 | `git revert` |
 
 **2026 缺失语义**：`majorScoreService` 返回 `{ rows, referenceYear, matchLevel }`；ResultPage 标题渲染「专业分参考年份：{referenceYear}（2026 暂无）」；专业条目只显示其真实年份分数，**不渲染 2026 空值**。
@@ -106,6 +106,9 @@
 ## 4. 字段 / 迁移草案（评审用，未执行）
 
 ### 4.1 归一列与别名表（P1）
+
+> **硬约束（架构师已定）**：只**新增**列并回填，`school_name` 原列**保持不动**（不原地改写、不做 `UPDATE ... SET school_name = ...`）；前端改读视图/新增列，随时可回退。
+> `admission_group_map` 主键按 `(year, group_code)`，列包含 `school_base / campus / group_no / subject_rule`；`campus` 只作为映射辅助列，不参与主键（同一 group_code 年内唯一）。
 
 ```sql
 -- 1) 院校别名（人工维护，禁止自动模糊写入）
@@ -219,8 +222,8 @@ SELECT max(year)::int AS reference_year FROM public.major_scores;
 4. 表结构漂移：补 4 列 + `source`，`batch_line` 取 [batchLines.ts](file:///workspace/HNGK2026-q60alo43/src/config/batchLines.ts) 单一真源；或按备选方案删展示。
 5. **验收**：`dup_natural_key=0` 后建唯一索引；`hist_2025_ratio` 不回退；`schema_drift_cols=0`；`cacheService` 导入后失效验证。
 
-### P2（补采集与质量，1–2 周）
-1. 补 2026 专业分（走幂等入口 + `data_import_batches` 批次表 + 导入后自动跑验收 SQL）。
+### P2（补采集与质量，独立阶段，1–2 周，**不阻塞 P0/P1**）
+1. 2026 专业分延迟补采（详见 §9：幂等 upsert + 增量 + 覆盖率验收 + 文件模板）。
 2. 补 318 家无专业分院校（优先 985/211 与海南本地院校）。
 3. 清洗 `major_group`（目标 <20% 空）、组号冲突归零、`min_score` 空行标注原因而不是丢弃。
 4. `pg_trgm` 索引 + 前后通配查询性能验证。
@@ -233,12 +236,12 @@ SELECT max(year)::int AS reference_year FROM public.major_scores;
 **风险**
 1. **R1 改变 `refScore`**：校区组/同名多校区会拿到不同历史分，结果页排序可能变化。必须与架构师的并行结论交叉验证，并跑 87 个单测 + 结果页抽样；异常可 `git revert` 立即回滚。
 2. **自动模糊映射危险**：实测 50 个模糊候选里大量是不同学校（`海南医科大学 → 南方医科大学`、`南阳理工学院 → 闽南理工学院`）。别名表只允许人工维护。
-3. **`group_number` 跨年重排不可消除**：即使 R1 修好，仍有 25 个 2026 组无同组历史（真实口径变化），只能降级到 L3/L4 并明示。
-4. **唯一索引建立失败**：线上无约束且存在重复，必须先体检再建。
+3. **`group_number` 跨年重排不可消除**：离线映射实测仅 52.0% 四年连续、23.8% 组三年无对应（见 [离线映射报告](file:///workspace/HNGK2026-q60alo43/data-governance/offline-group-mapping-report-2023-2026.md)），只能降级到 L3/L4 并明示。
+4. **唯一索引建立失败**：线上无约束且存在重复，必须先体检再建；2026 缺年可用 `WHERE year >= 2026` 的部分唯一索引先落地。
 5. **缓存**：空结果不入缓存，但非空旧值有 30 分钟 TTL；导入后必须显式 `invalidate`，否则“补了数据仍看不到”。
 
 **不做项**
-- 不补 2026 专业分本身（只留幂等入口与语义）；不假设 2026 会很快到。
+- P0/P1 **不承担** 2026 专业分采集；补采是 P2 独立阶段，触发条件见 §9。
 - 不引入后端服务/定时任务；不扩展多省份。
 - 不改 RLS、不改 `filterSchoolsAsync` 的分数区间、不改 `strategyConfig` 权重/阈值、不改 `batchLines` 口径（479/480）。
 - 不改根目录 `import_*.py` 与 `hainan_data_batch_*.sql`（一次性产物，只读）。
@@ -250,4 +253,181 @@ SELECT max(year)::int AS reference_year FROM public.major_scores;
 - 只读探测：anon(publishable) key 直连 PostgREST GET，未用 `service_role`；关键数值见 §0。
 - 诊断脚本：[diag_major_scores_match.sql](file:///workspace/HNGK2026-q60alo43/data-governance/sql/diag_major_scores_match.sql)（8 段 40+ 指标）。
 - 验收脚本：[accept_major_match.sql](file:///workspace/HNGK2026-q60alo43/data-governance/sql/accept_major_match.sql)（10 项 pass/fail）。
+- 映射验证脚本：[verify_group_mapping.sql](file:///workspace/HNGK2026-q60alo43/data-governance/sql/verify_group_mapping.sql)（宽松/严格键、校区组明细、覆盖率、缺列核实）。
+- 离线映射报告（2023–2026，含 18 所校区校 / 49 组明细 / 703 组无法映射清单）：[offline-group-mapping-report-2023-2026.md](file:///workspace/HNGK2026-q60alo43/data-governance/offline-group-mapping-report-2023-2026.md)。
 - 截图对应关系：`250301` = 电子科技大学(沙河校区)(01) 2026=679、2025=683（应显示）、2024=666；`117803` = 合肥工业大学(宣城校区)(03) 2026=676、2024=654（2025 该组确实无数据，应显示「—（无该年数据）」）。
+
+---
+
+## 9. 延迟补采阶段（2026 专业分，P2，可独立执行）
+
+> **用户口径**：2026 各专业分数线后续采集到后再补导入。本阶段**不阻塞 P0/P1**，任何人不得以"等 2026 专业分"为由推迟止血与归一。
+
+### 9.1 触发条件与责任边界
+
+| 项 | 约定 |
+| --- | --- |
+| 触发条件 | ①2026 专业分采集完成并通过字段模板校验；②P1 的 `group_no/subject_rule` 拆分已上线（否则补入即脏）；③架构师确认迁移窗口 |
+| 数据工程师 | 采集、清洗、幂等入库、导入后跑验收 SQL、输出覆盖率与 0 行清单 |
+| 开发工程师 | `referenceYear` 展示、缓存失效钩子、年份下拉动态化（均为 P0 已交付，补采时无需改代码） |
+| 架构师 | 覆盖率阈值、是否允许 L3/L4 降级展示、迁移窗口审批 |
+| 不阻塞 | P0 止血与 P1 归一按原计划推进；本阶段失败不影响线上 |
+
+### 9.2 幂等 upsert 与增量策略
+
+```sql
+-- 1) 先给 2026 建部分唯一索引（历史重复不阻塞；2026 当前 0 行，可安全创建）
+CREATE UNIQUE INDEX IF NOT EXISTS ux_major_scores_2026
+  ON public.major_scores (year, school_base, campus, group_no, major_name, subject_rule)
+  WHERE year >= 2026;
+
+-- 2) 人工修正保护位 + 批次溯源
+ALTER TABLE public.major_scores
+  ADD COLUMN IF NOT EXISTS manual_override boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS import_batch_id uuid,
+  ADD COLUMN IF NOT EXISTS source_url text,
+  ADD COLUMN IF NOT EXISTS collected_at timestamptz;
+
+-- 3) 导入批次表（可审计、可回滚）
+CREATE TABLE IF NOT EXISTS public.data_import_batches (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  dataset text NOT NULL,            -- 'major_scores'
+  data_year smallint NOT NULL,      -- 2026
+  started_at timestamptz DEFAULT now(),
+  finished_at timestamptz,
+  row_count integer,
+  checksum text,
+  note text
+);
+```
+
+**upsert 语义（保证重复导入不产生重复、不覆盖人工修正）**
+
+```sql
+INSERT INTO public.major_scores (year, school_base, campus, group_no, subject_rule, major_name,
+                                 min_score, min_rank, person_count, batch, province, source_url, import_batch_id)
+VALUES (...)
+ON CONFLICT (year, school_base, campus, group_no, major_name, subject_rule)
+  WHERE year >= 2026
+DO UPDATE SET
+  min_score    = EXCLUDED.min_score,
+  min_rank     = EXCLUDED.min_rank,
+  person_count = EXCLUDED.person_count,
+  import_batch_id = EXCLUDED.import_batch_id,
+  updated_at   = now()
+WHERE public.major_scores.manual_override = false;   -- 人工改过的一律不动
+```
+
+- **增量策略**：只处理 `year=2026` 且自然键不存在的行；已存在且 `manual_override=false` 时按“来源批次更新更晚”覆盖；`manual_override=true` 跳过并计数上报。
+- **不产生重复**：靠部分唯一索引；导入脚本先 `SELECT` 比对自然键，再分批 upsert（每批 ≤500）。
+- **可回滚**：按 `import_batch_id` 删除本批 `manual_override=false` 的行；批次表记录 `checksum` 与 `row_count`。
+
+### 9.3 空表/缺年如何表达（不写占位行）
+
+- **不插入**“2026 专业分未知”的占位行；缺年由查询层表达：
+  ```sql
+  CREATE OR REPLACE VIEW public.v_major_scores_coverage AS
+  SELECT g.year AS admission_year,
+         COALESCE(m.year, 0) AS major_year,      -- 0 = 该年无专业分
+         g.school_base, g.campus, g.group_no,
+         count(m.id) AS major_rows
+  FROM public.admission_group_map g
+  LEFT JOIN public.major_scores m
+    ON m.school_base = g.school_base AND COALESCE(m.campus,'') = COALESCE(g.campus,'')
+   AND m.group_no = g.group_no AND m.year = g.year
+  GROUP BY 1, 2, 3, 4, 5;
+  ```
+- 前端只依赖 `reference_year = max(major_scores.year)`，当前为 2025；2026 入库后自动变 2026。
+- 展示约定：`2026 专业分待补，参考 2025`；不再出现裸 `-`。
+
+### 9.4 补采验收入口（以 2026 在招组为分母）
+
+| 指标 | 基线（2026-12-16） | 首期目标（待架构师确认） |
+| --- | --- | --- |
+| 分母：2026 在招组 | 2,958 | 2,958 |
+| 专业分覆盖组（L1/L2） | 2,114（71.5%） | ≥ 85% |
+| + 母体回退（L3） | 2,140（72.3%） | ≥ 88% |
+| 0 行组 | 818（27.7%） | ≤ 12%，且全部有明确文案 |
+| `major_group` 缺失率（2026 新数据） | — | < 5% |
+| 组号/选科错位 | — | 0（导入前强校验） |
+| `min_score` 空值率 | — | < 1%，且标注原因 |
+| 重复自然键 | — | 0 |
+
+**0 行组清单**与**`major_group` 缺失/错位清单**：由 §9.6 的校验 SQL 输出，直接作为补采任务单。
+
+### 9.5 补采文件字段模板（JSON Lines / CSV 二选一）
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `year` | ✓ | 固定 `2026` |
+| `school_name` | ✓ | 原始校名，保留校区（如 `电子科技大学(沙河校区)`） |
+| `school_base` | ✓ | 母体校名（由别名表/规则生成，需人工抽检） |
+| `campus` | — | 校区，如 `沙河校区`；无则空 |
+| `group_name` | ✓ | 原始专业组名（如 `电子科技大学(沙河校区)(01)`） |
+| `group_no` | ✓ | 组号，如 `01`（从 `group_name` 解析，**禁止空**） |
+| `major_group_raw` | — | 原始 `major_group`（如 `专业组（01）`），用于对账 |
+| `subject_requirement_raw` | ✓ | 原始选科串（如 `专业组（02） - 必选物理`） |
+| `subject_rule` | ✓ | 清洗后选科（`必选物理` / `物+化(2科必选)` / `不限`） |
+| `major_name` | ✓ | 专业名 |
+| `min_score` / `min_rank` / `person_count` | ✓ | 数值，禁止空；缺失则不入库并进异常清单 |
+| `batch` | ✓ | 固定 `本科批` |
+| `province` | ✓ | 固定 `海南` |
+| `source_url` / `collected_at` | ✓ | 溯源 |
+
+**入库前强校验（脚本侧）**：`year=2026`、`province=海南`、`group_no` 非空且与 `group_name` 一致、`subject_rule` 不在禁止值（如 `物理必选`）、`min_score` 在 0–900、自然键批内不重复、`school_base` 命中别名表或已人工确认。
+
+### 9.6 入库后校验 SQL（只读）
+
+```sql
+-- 1) 覆盖率和 0 行组
+WITH g26 AS (
+  SELECT DISTINCT school_base, COALESCE(campus,'') campus, group_no
+  FROM public.admission_scores
+  WHERE year = 2026 AND province = '海南'
+    AND btrim(batch_type) IN ('本科批','本科普通批')
+)
+SELECT count(*) AS groups_2026,
+       count(*) FILTER (WHERE EXISTS (
+         SELECT 1 FROM public.major_scores m
+          WHERE m.year = 2026 AND m.school_base = g26.school_base
+            AND COALESCE(m.campus,'') = g26.campus AND m.group_no = g26.group_no
+       )) AS covered,
+       round(100.0 * count(*) FILTER (WHERE EXISTS (
+         SELECT 1 FROM public.major_scores m
+          WHERE m.year = 2026 AND m.school_base = g26.school_base
+            AND COALESCE(m.campus,'') = g26.campus AND m.group_no = g26.group_no
+       )) / count(*), 1) AS coverage_pct
+FROM g26;
+
+-- 2) major_group 缺失 / 组号错位
+SELECT count(*) FILTER (WHERE group_no IS NULL OR group_no = '') AS missing_group_no,
+       count(*) FILTER (WHERE subject_rule IS NULL OR subject_rule = '') AS missing_subject_rule,
+       count(*) FILTER (WHERE subject_rule LIKE '%专业组%') AS polluted_subject_rule,
+       count(*) AS total
+FROM public.major_scores WHERE year = 2026;
+
+-- 3) 重复 / 人工修正保护
+SELECT count(*) AS dup_keys FROM (
+  SELECT year, school_base, campus, group_no, major_name, subject_rule
+  FROM public.major_scores WHERE year = 2026
+  GROUP BY 1,2,3,4,5,6 HAVING count(*) > 1
+) t;
+SELECT count(*) AS manual_rows FROM public.major_scores WHERE year = 2026 AND manual_override;
+```
+
+### 9.7 前端语义与缓存/构建数据失效
+
+- **未入库**：结果页专业推荐标题显示「专业分参考年份：2025（2026 专业分待补）」；每个专业只显示真实年份，不渲染 2026 空值；投档线空年显示「—（无该年数据）」并 tooltip 说明。
+- **补入后无需改代码**：`referenceYear = max(year)`；`MajorScorePage` 年份下拉从 `max(year)`/`distinct year` 生成；若沿用固定数组，需在 P1 改为动态（一次改动，长期免维护）。
+- **缓存失效**：
+  1. `cacheService`（localStorage，TTL 30 分钟）：导入完成后由导入脚本或运维触发 `clearByPrefix('getBySchool')`、`clearByPrefix('getByProvince')`、`invalidate('loadSchoolData', '海南')`。
+  2. 构建期静态数据：Supabase 模式下不参与；本地回退模式（未配置 env）需重新 `npm run build` 才会更新，需在发布说明中标注。
+  3. 版本号：`app_meta.data_version` 或构建常量，发布时自增；前端启动比对版本号后清缓存（P2 可选）。
+
+### 9.8 本阶段验收（独立于 P0/P1）
+
+1. 2026 专业分覆盖组 ≥ 85%（L1/L2），L3 后 ≥ 88%。
+2. 0 行组清单、`major_group` 缺失/错位清单均为空或已逐条归因。
+3. 重复自然键 = 0；`manual_override` 行数只增不减。
+4. `reference_year` 自动变为 2026，页面无需发版；缓存清理后 5 分钟内可见。
+5. 抽检 30 组（含 18 所校区校中的 10 组）分数与来源页一致。

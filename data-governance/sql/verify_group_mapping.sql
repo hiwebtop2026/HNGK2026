@@ -1,0 +1,238 @@
+-- ============================================================
+-- 2023–2026 投档组 × 专业分 映射验证（单条只读 SELECT）
+-- ============================================================
+-- 用法：Supabase Dashboard → SQL Editor 整段执行。仅 SELECT（含 information_schema），
+--       不写库、不改结构、不需要 service_role。
+-- 输出：section / item / value，可直接与
+--       data-governance/offline-group-mapping-report-2023-2026.md 对照。
+-- 口径：宽松键 = school_base + campus + group_no；严格键 = 再叠加 subject_rule（000/0 归一为 0）。
+--       不使用 group_code（跨年复用）。group_no 为空时不参与严格匹配。
+-- ============================================================
+
+WITH adm_raw AS (
+  SELECT
+    year,
+    group_code,
+    group_name,
+    school_name,
+    group_number,
+    score,
+    btrim(COALESCE(batch_type, ''))            AS batch_type,
+    btrim(COALESCE(subject_requirement, ''))   AS subj
+  FROM public.admission_scores
+  WHERE province = '海南'
+    AND score IS NOT NULL
+),
+adm_b AS (
+  SELECT * FROM adm_raw WHERE batch_type IN ('本科批', '本科普通批')
+),
+step1 AS (
+  SELECT
+    *,
+    regexp_replace(COALESCE(group_name, school_name), '\(\d+\)\s*$', '') AS gbase,
+    COALESCE(
+      NULLIF(btrim(group_number), ''),
+      (regexp_match(COALESCE(group_name, ''), '\((\d+)\)'))[1]
+    ) AS gno_raw
+  FROM adm_b
+),
+step2 AS (
+  SELECT
+    *,
+    CASE
+      WHEN gbase LIKE '%克拉玛依校区' THEN '中国石油大学'
+      WHEN gbase ~ '[（(][^（）()]+[）)]$'
+       AND (regexp_match(gbase, '[（(]([^（）()]+)[）)]$'))[1] IN
+           ('沙河校区','宣城校区','盘锦校区','苏州校区','威海校区','珠海校区','荣昌校区',
+            '克拉玛依校区','马来西亚分校','深圳','威海','北京','武汉','华东','保定')
+        THEN regexp_replace(gbase, '[（(][^（）()]+[）)]$', '')
+      ELSE gbase
+    END AS sbase,
+    CASE
+      WHEN gbase LIKE '%克拉玛依校区' THEN '克拉玛依校区'
+      WHEN gbase ~ '[（(][^（）()]+[）)]$'
+       AND (regexp_match(gbase, '[（(]([^（）()]+)[）)]$'))[1] IN
+           ('沙河校区','宣城校区','盘锦校区','苏州校区','威海校区','珠海校区','荣昌校区',
+            '克拉玛依校区','马来西亚分校','深圳','威海','北京','武汉','华东','保定')
+        THEN (regexp_match(gbase, '[（(]([^（）()]+)[）)]$'))[1]
+      ELSE NULL
+    END AS campus,
+    CASE WHEN subj IN ('', '0', '000') THEN '0' ELSE subj END AS subj_n,
+    regexp_replace(COALESCE(gno_raw, ''), '[()]', '', 'g') AS gno
+  FROM step1
+),
+grp AS (
+  SELECT sbase, COALESCE(campus, '') AS campus, gno, year, subj_n, score, group_code, group_name
+  FROM step2
+),
+g26 AS (SELECT DISTINCT sbase, campus, gno FROM grp WHERE year = 2026),
+g25 AS (SELECT DISTINCT sbase, campus, gno FROM grp WHERE year = 2025),
+g24 AS (SELECT DISTINCT sbase, campus, gno FROM grp WHERE year = 2024),
+g23 AS (SELECT DISTINCT sbase, campus, gno FROM grp WHERE year = 2023),
+s26 AS (SELECT DISTINCT sbase, campus, gno, subj_n FROM grp WHERE year = 2026),
+s25 AS (SELECT DISTINCT sbase, campus, gno, subj_n FROM grp WHERE year = 2025),
+strict25 AS (
+  SELECT DISTINCT a.sbase, a.campus, a.gno
+  FROM s26 a JOIN s25 b USING (sbase, campus, gno, subj_n)
+),
+pair26 AS (
+  SELECT DISTINCT sbase, campus FROM grp WHERE year = 2026 AND campus <> ''
+),
+detail AS (
+  SELECT
+    g26.sbase, g26.campus, g26.gno,
+    MAX(CASE WHEN grp.year = 2026 THEN grp.group_code END)  AS code,
+    MAX(CASE WHEN grp.year = 2026 THEN grp.group_name END)  AS gname,
+    MAX(CASE WHEN grp.year = 2026 THEN grp.score END)       AS s26,
+    MAX(CASE WHEN grp.year = 2025 THEN grp.score END)       AS s25,
+    MAX(CASE WHEN grp.year = 2024 THEN grp.score END)       AS s24,
+    MAX(CASE WHEN grp.year = 2023 THEN grp.score END)       AS s23
+  FROM g26
+  LEFT JOIN grp
+    ON grp.sbase = g26.sbase AND grp.campus = g26.campus AND grp.gno = g26.gno
+  WHERE g26.campus <> ''
+  GROUP BY g26.sbase, g26.campus, g26.gno
+),
+metrics AS (
+  -- 1) 总体映射
+  SELECT 'map' AS section, '2026 在招组（宽松键去重）' AS item,
+         count(*)::text AS value FROM g26
+  UNION ALL
+  SELECT 'map', '能映射到 2025 同组', count(*)::text
+    FROM g26 JOIN g25 USING (sbase, campus, gno)
+  UNION ALL
+  SELECT 'map', '能映射到 2024 同组', count(*)::text
+    FROM g26 JOIN g24 USING (sbase, campus, gno)
+  UNION ALL
+  SELECT 'map', '能映射到 2023 同组', count(*)::text
+    FROM g26 JOIN g23 USING (sbase, campus, gno)
+  UNION ALL
+  SELECT 'map', '四年连续（2023+2024+2025+2026）', count(*)::text
+    FROM g26
+    JOIN g25 USING (sbase, campus, gno)
+    JOIN g24 USING (sbase, campus, gno)
+    JOIN g23 USING (sbase, campus, gno)
+  UNION ALL
+  SELECT 'map', '三年内无任何对应组', count(*)::text
+    FROM g26
+   WHERE NOT EXISTS (SELECT 1 FROM g25 x WHERE x.sbase=g26.sbase AND x.campus=g26.campus AND x.gno=g26.gno)
+     AND NOT EXISTS (SELECT 1 FROM g24 x WHERE x.sbase=g26.sbase AND x.campus=g26.campus AND x.gno=g26.gno)
+     AND NOT EXISTS (SELECT 1 FROM g23 x WHERE x.sbase=g26.sbase AND x.campus=g26.campus AND x.gno=g26.gno)
+  UNION ALL
+  SELECT 'map', '2025 能映射但选科要求不同', count(*)::text
+    FROM (
+      SELECT g26.sbase, g26.campus, g26.gno
+        FROM g26 JOIN g25 USING (sbase, campus, gno)
+      EXCEPT
+      SELECT sbase, campus, gno FROM strict25
+    ) d
+  UNION ALL
+  SELECT 'map', '严格键（含选科）命中 2025', count(*)::text
+    FROM strict25
+
+  -- 2) 同键同年多值冲突
+  UNION ALL
+  SELECT 'collision', '同键同年出现多个不同分数的键数', count(*)::text
+    FROM (
+      SELECT sbase, campus, gno, year
+        FROM grp
+       GROUP BY sbase, campus, gno, year
+      HAVING count(DISTINCT score) > 1
+    ) t
+  UNION ALL
+  SELECT 'collision',
+         '示例：青岛大学 2025 分数', string_agg(DISTINCT score::text, ' / ')
+    FROM grp
+   WHERE year = 2025 AND sbase = '青岛大学' AND gno = ''
+
+  -- 3) group_no 缺失（不参与严格匹配）
+  UNION ALL
+  SELECT 'group_no', year::text || ' 年 group_no 为空的行数', count(*)::text
+    FROM grp WHERE gno = '' AND year IN (2023, 2024, 2025)
+   GROUP BY year
+
+  -- 4) 校区组
+  UNION ALL
+  SELECT 'campus', '2026 校区组数', count(*)::text FROM detail
+  UNION ALL
+  SELECT 'campus', '2026 校区校名数（school_base+campus）', count(*)::text FROM pair26
+  UNION ALL
+  SELECT 'campus', '2026 母体校数', count(DISTINCT sbase)::text FROM pair26
+  UNION ALL
+  SELECT 'campus', '校区组中三年历史全无', count(*)::text
+    FROM detail WHERE s25 IS NULL AND s24 IS NULL AND s23 IS NULL
+
+  -- 5) 校区组明细（每行一个组，value 为各年分数）
+  UNION ALL
+  SELECT 'detail',
+         sbase || ' | ' || campus || ' | ' || gno || ' | ' || COALESCE(code, '')
+              || ' | ' || COALESCE(gname, ''),
+         '2026=' || COALESCE(s26::text, '—')
+         || ';2025=' || COALESCE(s25::text, '—')
+         || ';2024=' || COALESCE(s24::text, '—')
+         || ';2023=' || COALESCE(s23::text, '—')
+    FROM detail
+
+  -- 6) 专业分覆盖门（R2）：以 2026 在招组为分母
+  UNION ALL
+  SELECT 'major_cov', 'L1/L2 精确命中（school_name 含校名）', count(*)::text
+    FROM g26
+   WHERE EXISTS (
+     SELECT 1 FROM public.major_scores m
+      WHERE m.school_name = g26.sbase || CASE WHEN g26.campus <> '' THEN '(' || g26.campus || ')' ELSE '' END
+         OR position(g26.sbase || CASE WHEN g26.campus <> '' THEN '(' || g26.campus || ')' ELSE '' END
+                     IN m.school_name) > 0
+   )
+  UNION ALL
+  SELECT 'major_cov', 'L3 母体校回退可补回（仅校区组）', count(*)::text
+    FROM g26
+   WHERE g26.campus <> ''
+     AND NOT EXISTS (
+       SELECT 1 FROM public.major_scores m
+        WHERE m.school_name = g26.sbase || '(' || g26.campus || ')'
+           OR position(g26.sbase || '(' || g26.campus || ')' IN m.school_name) > 0
+     )
+     AND EXISTS (
+       SELECT 1 FROM public.major_scores m
+        WHERE m.school_name = g26.sbase OR position(g26.sbase IN m.school_name) > 0
+     )
+  UNION ALL
+  SELECT 'major_cov', 'L5 无任何专业数据', count(*)::text
+    FROM g26
+   WHERE NOT EXISTS (
+       SELECT 1 FROM public.major_scores m
+        WHERE m.school_name = g26.sbase || CASE WHEN g26.campus <> '' THEN '(' || g26.campus || ')' ELSE '' END
+           OR position(g26.sbase || CASE WHEN g26.campus <> '' THEN '(' || g26.campus || ')' ELSE '' END
+                       IN m.school_name) > 0
+     )
+     AND NOT (
+       g26.campus <> ''
+       AND EXISTS (
+         SELECT 1 FROM public.major_scores m
+          WHERE m.school_name = g26.sbase OR position(g26.sbase IN m.school_name) > 0
+       )
+     )
+
+  -- 7) 表结构核实
+  UNION ALL
+  SELECT 'schema', 'admission_scores 存在 avg_score 列（0=缺失）', count(*)::text
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'admission_scores' AND column_name = 'avg_score'
+  UNION ALL
+  SELECT 'schema', 'major_scores 缺失的期望列',
+         string_agg(c, ', ' ORDER BY c)
+    FROM (VALUES ('school_code'), ('avg_score'), ('batch_line'), ('batch_line_diff'), ('source')) v(c)
+   WHERE NOT EXISTS (
+     SELECT 1 FROM information_schema.columns ic
+      WHERE ic.table_schema = 'public' AND ic.table_name = 'major_scores' AND ic.column_name = v.c
+   )
+  UNION ALL
+  SELECT 'schema', 'major_scores 最新年份（reference_year）', max(year)::text
+    FROM public.major_scores
+  UNION ALL
+  SELECT 'schema', 'major_scores 行数', count(*)::text
+    FROM public.major_scores
+)
+SELECT section, item, value
+FROM metrics
+ORDER BY section, item;
