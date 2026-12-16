@@ -12,6 +12,12 @@
  * - `sessionStorage` 不可用 / 被 webview 清空时，用 URL 上的 `?__r=<ts>` 兜底把标记补回去；
  * - 手动「刷新页面」也走 `buildReloadUrl`（带时间戳），绕开 gh-pages `index.html` 的 max-age 缓存；
  * - 清 `?__r=` 必须**在路由初始化之后**做，且保留 `window.history.state`（含 `usr`，即使为 null）。
+ *
+ * ⚠️ 覆盖范围：只兜住**路由级**动态 import（`App.tsx` 里 lazy 的 4 个页面）。
+ * 非路由的按需动态 import —— `xlsx` / `exceljs`（`volunteerUtils.ts` 导入导出）、
+ * `scoreDistributionService`（`dataUtils.ts` 排名查询）—— 发生在事件回调里，抛错不会进入
+ * ErrorBoundary，**没有全局兜底**；失败时表现为该次操作报错，不会自动重载。
+ * 若以后要给它们兜底，需要各自 try/catch 后调用本文件的 `isChunkLoadError` 判定。
  */
 
 export const CHUNK_RELOAD_STORAGE_KEY = 'hngk_chunk_reload_done';

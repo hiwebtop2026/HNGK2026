@@ -64,8 +64,10 @@ function RouteFallback() {
 }
 
 export default function App() {
-  // 清理发版兜底留下的 ?__r=：必须放在路由初始化之后（HashRouter 已写入 {usr, key, idx}），
-  // 这样 replaceState 才能把含 usr 的 state 原样保留；在 main.tsx 里清会读到 null 而丢 usr。
+  // 清理发版兜底留下的 ?__r=：必须放在路由初始化之后执行。
+  // 注意首屏 HashRouter 只写入 {idx: 0}（usr 为 undefined，结构化克隆时被丢弃），
+  // usr 只在站内导航后出现；这里不构造新 state，而是把 window.history.state 原样传回，
+  // 因此已有 usr（哪怕是 null）不会被丢。在 main.tsx 里清时读到的是 null，会连 key 一起丢。
   useEffect(() => {
     clearReloadQueryParam();
   }, []);
