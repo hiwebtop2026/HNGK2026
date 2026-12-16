@@ -1,8 +1,12 @@
 import { create } from 'zustand';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
+// P2：客户端不再持久化邮箱明文。历史版本写入的 key 会在登录成功后主动清理。
 const REMEMBER_EMAIL_KEY = 'hngk_remember_email';
 // 验证码有效期由服务端（Supabase Auth / Edge Function）控制，前端无需重复维护本地常量
+
+/** 昵称登录链路：edge = Edge Function nickname-login（默认）；legacy = 回滚开关 B，旧 RPC 路径 */
+export type NicknameLoginMode = 'edge' | 'legacy';
 
 interface User {
   id: string;
@@ -17,18 +21,61 @@ interface AuthState {
   isLoading: boolean;
   error: string | null;
   successMessage: string | null;
-  rememberEmail: string | null;
 
   register: (email: string, password: string, nickname: string) => Promise<boolean>;
   sendOtp: (email: string, nickname?: string) => Promise<boolean>;
   verifyOtpAndRegister: (email: string, token: string, password: string, nickname: string) => Promise<boolean>;
   login: (identifier: string, password: string) => Promise<boolean>;
-  findEmailByNickname: (nickname: string) => Promise<string | null>;
   logout: () => Promise<boolean>;
   checkAuth: () => Promise<void>;
   setError: (error: string | null) => void;
   setSuccessMessage: (message: string | null) => void;
-  setRememberEmail: (email: string | null) => void;
+}
+
+/** Edge Function nickname-login 的成功响应（只含 session 与 id/nickname，无邮箱） */
+interface NicknameLoginPayload {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  token_type: string;
+  user: { id: string; nickname: string };
+}
+
+/** 昵称登录失败：按稳定机器码传递，文案由 mapLoginError 统一映射 */
+export class NicknameLoginError extends Error {
+  readonly code: string;
+  readonly retryAfter?: number;
+
+  constructor(code: string, message: string, retryAfter?: number) {
+    super(message);
+    this.name = 'NicknameLoginError';
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
+const NICKNAME_LOGIN_ERROR_TEXT: Record<string, string> = {
+  AUTH_FAILED: '昵称或密码错误',
+  RATE_LIMITED: '请求过于频繁，请稍后再试',
+  INVALID_NICKNAME_FORMAT: '昵称长度2-20个字符',
+  INVALID_BODY: '请求参数有误',
+  PAYLOAD_TOO_LARGE: '请求参数有误',
+  UNSUPPORTED_MEDIA_TYPE: '请求参数有误',
+  UPSTREAM_ERROR: '登录服务暂不可用，请稍后再试',
+  UPSTREAM_TIMEOUT: '登录服务响应超时，请稍后再试',
+  INTERNAL: '服务器繁忙，请稍后再试',
+  NICKNAME_LOGIN_DISABLED: '昵称登录暂不可用，请使用邮箱登录',
+};
+
+/** 优先按 Edge Function 的稳定 code 映射；未知 code 走兜底文案 */
+export function mapLoginError(code?: string | null): string {
+  if (!code) return '登录失败，请稍后重试';
+  return NICKNAME_LOGIN_ERROR_TEXT[code] ?? '登录失败，请稍后重试';
+}
+
+/** 回滚开关 B：构建变量 VITE_NICKNAME_LOGIN_MODE=legacy 时走旧路径（需重新发布） */
+export function nicknameLoginMode(): NicknameLoginMode {
+  return import.meta.env.VITE_NICKNAME_LOGIN_MODE === 'legacy' ? 'legacy' : 'edge';
 }
 
 export function isPasswordStrong(password: string): boolean {
@@ -48,7 +95,8 @@ function translateSupabaseError(errorMessage: string): string {
     return '该邮箱已注册，请直接登录';
   }
   if (errorMessage.includes('Invalid login credentials')) {
-    return '账号或密码错误';
+    // B1：与昵称分支统一文案，避免按入口区分错误形态
+    return '昵称或密码错误';
   }
   if (errorMessage.includes('Email not confirmed')) {
     return '邮箱尚未验证，请先完成验证后登录';
@@ -97,56 +145,198 @@ async function fetchNicknameFromProfile(userId: string): Promise<string | null> 
   }
 }
 
-function loadRememberEmail(): string | null {
+/** 登录成功后清理历史遗留的邮箱明文缓存（P2：客户端不再持久化邮箱） */
+function clearRememberedEmail() {
   try {
-    return localStorage.getItem(REMEMBER_EMAIL_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveRememberEmail(email: string | null) {
-  try {
-    if (email) {
-      localStorage.setItem(REMEMBER_EMAIL_KEY, email);
-    } else {
-      localStorage.removeItem(REMEMBER_EMAIL_KEY);
-    }
+    localStorage.removeItem(REMEMBER_EMAIL_KEY);
   } catch {
     // localStorage 不可用（隐私模式/存储已满）时静默降级，不阻塞登录流程
   }
 }
 
-export const useAuthStore = create<AuthState>((set, get) => {
+/**
+ * 调用 Edge Function nickname-login。
+ * supabase-js v2：非 2xx 时 data === null，错误体在 error.context（Response），
+ * 必须再 json() 一次才能拿到稳定 code。
+ */
+async function invokeNicknameLogin(nickname: string, password: string): Promise<NicknameLoginPayload> {
+  const client = supabase;
+  if (!client) {
+    throw new NicknameLoginError('INTERNAL', '认证服务未配置');
+  }
+
+  const { data, error } = await client.functions.invoke('nickname-login', {
+    body: { nickname, password },
+  });
+
+  if (error) {
+    let payload: { code?: string; error?: string; retry_after?: number } = {};
+    try {
+      const context = (error as { context?: Response }).context;
+      if (context && typeof context.json === 'function') {
+        payload = (await context.json()) ?? {};
+      }
+    } catch {
+      // 错误体不是 JSON 时保持空对象，走兜底 code
+    }
+    throw new NicknameLoginError(
+      payload.code ?? 'UPSTREAM_ERROR',
+      payload.error ?? 'nickname login failed',
+      payload.retry_after,
+    );
+  }
+
+  const envelope = data as { success?: boolean; data?: NicknameLoginPayload } | null;
+  const session = envelope?.data;
+  if (!session?.access_token || !session.refresh_token || !session.user?.id) {
+    throw new NicknameLoginError('UPSTREAM_ERROR', 'invalid nickname login payload');
+  }
+  return session;
+}
+
+/**
+ * 回滚开关 B 的旧路径（get_email_by_nickname + signInWithPassword）。
+ * 仅 nicknameLoginMode() === 'legacy' 时可达；不再作为公开 store API 暴露。
+ */
+async function legacyLookupEmailByNickname(nickname: string): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase.rpc('get_email_by_nickname', { p_nickname: nickname });
+    if (!error && typeof data === 'string') return data;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export const useAuthStore = create<AuthState>((set) => {
+  /** 登录成功后的统一收尾：写埋点、清理邮箱缓存、落登录态 */
+  const finishLogin = async (user: User): Promise<void> => {
+    try {
+      await supabase?.from('usage_logs').insert({
+        user_id: user.id,
+        email: user.email,
+        action: 'login',
+        details: { source: 'web' },
+        user_agent: navigator.userAgent,
+      });
+    } catch {
+      // 日志写入失败不影响主流程
+    }
+
+    clearRememberedEmail();
+    set({ isLoading: false, isAuthenticated: true, user, error: null, successMessage: null });
+  };
+
+  /** 昵称 + 密码：默认走 Edge Function nickname-login，成功后用 setSession 落地 */
+  const loginWithNickname = async (nickname: string, password: string): Promise<boolean> => {
+    if (nickname.length < 2 || nickname.length > 20) {
+      set({ isLoading: false, error: '昵称长度2-20个字符' });
+      return false;
+    }
+
+    if (nicknameLoginMode() === 'legacy') {
+      return loginWithLegacyNickname(nickname, password);
+    }
+
+    const client = supabase;
+    if (!client) {
+      set({ isLoading: false, error: '认证服务未配置，请联系管理员' });
+      return false;
+    }
+
+    try {
+      const session = await invokeNicknameLogin(nickname, password);
+      const { error: sessionError } = await client.auth.setSession({
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+      });
+      if (sessionError) {
+        set({ isLoading: false, error: '登录失败，请稍后重试' });
+        return false;
+      }
+
+      const { data: { session: localSession } } = await client.auth.getSession();
+      const user: User = {
+        id: session.user.id,
+        // 邮箱只取自本地 session（本人凭据），不取自 Edge Function 响应体
+        email: localSession?.user.email ?? '',
+        // 昵称取服务端 canonical 值；为空时再读一次 profiles 兜底
+        nickname: session.user.nickname || (await fetchNicknameFromProfile(session.user.id)) || '',
+        registeredAt: localSession?.user.created_at ?? new Date().toISOString(),
+      };
+
+      await finishLogin(user);
+      return true;
+    } catch (err: unknown) {
+      const code = (err as { code?: string }).code;
+      // 服务端回滚开关 A 生效：同一次点击内自动降级到旧路径，无需刷新
+      if (code === 'NICKNAME_LOGIN_DISABLED') {
+        return loginWithLegacyNickname(nickname, password);
+      }
+      if (import.meta.env.DEV) {
+        console.error('昵称登录失败:', code ?? err);
+      }
+      const retryAfter = (err as { retryAfter?: number }).retryAfter;
+      const message = mapLoginError(code);
+      set({
+        isLoading: false,
+        error: retryAfter ? `${message}（${retryAfter} 秒后重试）` : message,
+      });
+      return false;
+    }
+  };
+
+  /** 回滚开关 B：旧 RPC 两步登录，仅 legacy 模式或收到 NICKNAME_LOGIN_DISABLED 时可达 */
+  const loginWithLegacyNickname = async (nickname: string, password: string): Promise<boolean> => {
+    const client = supabase;
+    if (!client) {
+      set({ isLoading: false, error: '认证服务未配置，请联系管理员' });
+      return false;
+    }
+
+    try {
+      const email = await legacyLookupEmailByNickname(nickname);
+      if (!email) {
+        set({ isLoading: false, error: '昵称或密码错误' });
+        return false;
+      }
+
+      const { data, error } = await client.auth.signInWithPassword({ email, password });
+      if (error) {
+        set({ isLoading: false, error: translateSupabaseError(error.message) });
+        return false;
+      }
+      if (!data.user) {
+        set({ isLoading: false, error: '登录失败，请稍后重试' });
+        return false;
+      }
+
+      const profileNickname = await fetchNicknameFromProfile(data.user.id);
+      const user: User = {
+        id: data.user.id,
+        email: data.user.email || email,
+        nickname: profileNickname || (data.user.user_metadata?.nickname as string) || '',
+        registeredAt: data.user.created_at || new Date().toISOString(),
+      };
+
+      await finishLogin(user);
+      return true;
+    } catch (err: unknown) {
+      if (import.meta.env.DEV) {
+        console.error('昵称登录（旧路径）失败:', err);
+      }
+      set({ isLoading: false, error: '网络异常，请检查网络后重试' });
+      return false;
+    }
+  };
+
   return {
   isAuthenticated: false,
   user: null,
   isLoading: false,
   error: null,
   successMessage: null,
-  rememberEmail: loadRememberEmail(),
-
-  findEmailByNickname: async (nickname: string): Promise<string | null> => {
-    if (!isSupabaseConfigured || !supabase) return null;
-
-    const trimmed = nickname.trim();
-    if (!trimmed || trimmed.length < 2 || trimmed.length > 20) {
-      return null;
-    }
-
-    try {
-      const { data, error } = await supabase.rpc('get_email_by_nickname', {
-        p_nickname: trimmed,
-      });
-
-      if (!error && typeof data === 'string') {
-        return data;
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  },
 
   register: async (email: string, password: string, nickname: string) => {
     set({ isLoading: true, error: null, successMessage: null });
@@ -357,11 +547,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
           // 日志写入失败不影响主流程（验证码登录）
         }
 
-        const rememberEmail = get().rememberEmail;
-        if (rememberEmail !== email) {
-          saveRememberEmail(email);
-          set({ rememberEmail: email });
-        }
+        clearRememberedEmail();
 
         set({ isLoading: false, isAuthenticated: true, user, error: null, successMessage: '注册成功！' });
         return true;
@@ -396,20 +582,16 @@ export const useAuthStore = create<AuthState>((set, get) => {
       return false;
     }
 
-    let email = identifier;
+    const trimmed = identifier.trim();
 
-    if (!isEmail(identifier)) {
-      const foundEmail = await get().findEmailByNickname(identifier.trim());
-      if (!foundEmail) {
-        set({ isLoading: false, error: '该昵称未注册，请检查昵称或使用邮箱登录' });
-        return false;
-      }
-      email = foundEmail;
+    // 昵称分支：邮箱只允许在服务端解析，客户端不再持有
+    if (!isEmail(trimmed)) {
+      return loginWithNickname(trimmed, password);
     }
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: trimmed,
         password,
       });
 
@@ -422,30 +604,12 @@ export const useAuthStore = create<AuthState>((set, get) => {
         const profileNickname = await fetchNicknameFromProfile(data.user.id);
         const user: User = {
           id: data.user.id,
-          email: data.user.email || email,
-          nickname: profileNickname || (data.user.user_metadata?.nickname as string) || email.split('@')[0],
+          email: data.user.email || trimmed,
+          nickname: profileNickname || (data.user.user_metadata?.nickname as string) || trimmed.split('@')[0],
           registeredAt: data.user.created_at || new Date().toISOString(),
         };
 
-        try {
-          await supabase.from('usage_logs').insert({
-            user_id: data.user.id,
-            email: data.user.email || email,
-            action: 'login',
-            details: { source: 'web' },
-            user_agent: navigator.userAgent,
-          });
-        } catch {
-          // 日志写入失败不影响主流程（验证码登录）
-        }
-
-        const rememberEmail = get().rememberEmail;
-        if (rememberEmail !== email) {
-          saveRememberEmail(email);
-          set({ rememberEmail: email });
-        }
-
-        set({ isLoading: false, isAuthenticated: true, user, error: null });
+        await finishLogin(user);
         return true;
       }
 
@@ -519,11 +683,6 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
   setError: (error) => set({ error }),
   setSuccessMessage: (message) => set({ successMessage: message }),
-
-  setRememberEmail: (email: string | null) => {
-    saveRememberEmail(email);
-    set({ rememberEmail: email });
-  },
   };
 });
 

@@ -45,14 +45,12 @@ export function AuthPage() {
     isLoading,
     error,
     successMessage,
-    rememberEmail,
     register,
     login,
     logout,
     checkAuth,
     setError,
     setSuccessMessage,
-    setRememberEmail,
   } = useAuthStore();
   
   const [mode, setMode] = useState<'login' | 'register'>('register');
@@ -77,11 +75,8 @@ export function AuthPage() {
     return true;
   };
 
-  useEffect(() => {
-    if (rememberEmail && mode === 'login') {
-      setEmail(rememberEmail);
-    }
-  }, [rememberEmail, mode]);
+  // P2：客户端不再持久化邮箱明文，登录页也不再从 localStorage 预填账号。
+  // 历史版本写入的 hngk_remember_email 会在登录成功后由 authStore 主动清理。
 
   useEffect(() => {
     document.title = '智能高考志愿助理';
@@ -159,9 +154,6 @@ export function AuthPage() {
     setError(null);
     setSuccessMessage(null);
     setCaptchaInput('');
-    if (newMode === 'login' && rememberEmail) {
-      setEmail(rememberEmail);
-    }
   };
 
   const textPrimary = isDark ? 'text-white' : 'text-gray-800';
@@ -416,22 +408,7 @@ export function AuthPage() {
             </div>
 
             {mode === 'login' && (
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <label className={`flex items-center gap-2 cursor-pointer text-sm ${textSecondary}`}>
-                  <input
-                    type="checkbox"
-                    checked={!!rememberEmail}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setRememberEmail(email || null);
-                      } else {
-                        setRememberEmail(null);
-                      }
-                    }}
-                    className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                  />
-                  记住邮箱
-                </label>
+              <div className="flex items-center justify-end flex-wrap gap-2">
                 <button className={`text-sm transition-colors ${isDark ? 'text-primary-400 hover:text-primary-300' : 'text-primary-600 hover:text-primary-700'}`}>
                   忘记密码？
                 </button>
