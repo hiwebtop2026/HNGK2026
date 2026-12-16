@@ -527,12 +527,15 @@ export async function runShadowCompare(
     getOldShadowBaseline(group); // 仅用于 old_ms 计量，结果不参与用户可见逻辑
     const uid = isShadowGroupUid(group.groupUid) ? group.groupUid : null;
     const status = isShadowGroupUidStatus(group.uidStatus) ? group.uidStatus : null;
-    return { group, uid, status };
+    // queried 在请求发出前确定：只有「合法 uid + anchored」会进入查询；
+    // 后面的 404/超时/异常路径一律保留该标记，只有 annual_domain / skipped 才为 false。
+    const queried = uid !== null && status === 'anchored';
+    return { group, uid, status, queried };
   });
   const oldMs = roundMs(nowMs() - oldStarted);
 
   // 只有「合法 uid + anchored」才查视图；年度域无历史、未知状态不查
-  const queryable = planned.filter(item => item.uid !== null && item.status === 'anchored');
+  const queryable = planned.filter(item => item.queried);
   const newStarted = nowMs();
   let rows: ShadowViewRow[] = [];
   let error: string | null = null;
@@ -572,16 +575,17 @@ export async function runShadowCompare(
       return { ...compareShadowGroup(item.group, rows), queried: false };
     }
     if (error) {
+      // 请求已发出（404/超时/异常）：必须保留 queried=true，计入 errorRate
       return {
         group_uid: item.uid,
         claim_source: 'none' as ShadowClaimSource,
         score_diff: null,
         name_hit_2023: false,
         skipped: false,
-        queried: true,
+        queried: item.queried,
       };
     }
-    return { ...compareShadowGroup(item.group, rows), queried: true };
+    return { ...compareShadowGroup(item.group, rows), queried: item.queried };
   });
   const newMs = roundMs(nowMs() - newStarted);
 

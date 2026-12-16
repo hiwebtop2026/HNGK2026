@@ -169,6 +169,7 @@ describe('flag 读取（默认 off，写死 === "1"）', () => {
       name_hit_2023: false,
       skipped: true,
       ok: true,
+      queried: false,
     });
   });
 
@@ -337,7 +338,7 @@ describe('v7 uid 口径（真实样本）', () => {
     ]);
 
     expect(viewCalls()).toEqual([]);
-    expect(entries[0]).toMatchObject({ claim_source: 'none', score_diff: null, skipped: false });
+    expect(entries[0]).toMatchObject({ claim_source: 'none', score_diff: null, skipped: false, queried: false });
   });
 });
 
@@ -431,7 +432,22 @@ describe('影子对比口径（只读视图 + 真实 uid）', () => {
     );
 
     expect(entries[0]).toMatchObject({ ok: false, claim_source: 'none', score_diff: null, skipped: false });
+    expect(entries[0].queried).toBe(true);
     expect(entries[0].error).toContain('does not exist');
+  });
+
+  it('查询同步抛异常也保留 queried=true，并计入失败', async () => {
+    const entries = await runShadowCompare(
+      [group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 608 })],
+      {
+        query: () => {
+          throw new Error('boom');
+        },
+      }
+    );
+
+    expect(entries[0]).toMatchObject({ ok: false, queried: true, skipped: false, claim_source: 'none' });
+    expect(entries[0].error).toContain('boom');
   });
 
   it('新路径超时不阻塞旧路径，记为 error', async () => {
@@ -442,6 +458,7 @@ describe('影子对比口径（只读视图 + 真实 uid）', () => {
     );
 
     expect(entries[0].ok).toBe(false);
+    expect(entries[0].queried).toBe(true);
     expect(entries[0].error).toContain('shadow_timeout');
   });
 
@@ -625,6 +642,10 @@ describe('客户端自动关（kill switch 只停影子）', () => {
       );
     });
     recordShadowEntry(entry({ group_uid: G_UID_A, ok: false, error: 'shadow_view_query_failed' }));
+
+    // 失败条目必须保留 queried=true，才能进入健康分母
+    const failed = getShadowLog().find(item => !item.ok);
+    expect(failed?.queried).toBe(true);
 
     const health = evaluateShadowHealth();
     expect(health.samples).toBe(1);
