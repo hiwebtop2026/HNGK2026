@@ -58,7 +58,11 @@ step2 AS (
       ELSE NULL
     END AS campus,
     CASE WHEN subj IN ('', '0', '000') THEN '0' ELSE subj END AS subj_n,
-    regexp_replace(COALESCE(gno_raw, ''), '[()]', '', 'g') AS gno
+    CASE
+      WHEN regexp_replace(COALESCE(gno_raw, ''), '[()]', '', 'g') ~ '^\d+$'
+        THEN (regexp_replace(COALESCE(gno_raw, ''), '[()]', '', 'g'))::int::text
+      ELSE regexp_replace(COALESCE(gno_raw, ''), '[()]', '', 'g')
+    END AS gno
   FROM step1
 ),
 grp AS (
@@ -75,6 +79,47 @@ strict25 AS (
   SELECT DISTINCT a.sbase, a.campus, a.gno
   FROM s26 a JOIN s25 b USING (sbase, campus, gno, subj_n)
 ),
+maj AS (
+  SELECT
+    year,
+    school_name,
+    COALESCE(
+      NULLIF((regexp_match(COALESCE(major_group, ''), '[（(]\s*(\d{1,3})\s*[）)]'))[1], ''),
+      (regexp_match(COALESCE(subject_requirement, ''), '[（(]\s*(\d{1,3})\s*[）)]'))[1]
+    ) AS gno_raw
+  FROM public.major_scores
+),
+maj2 AS (
+  SELECT year, school_name,
+         CASE WHEN gno_raw ~ '^\d+$' THEN gno_raw::int::text ELSE NULL END AS gno
+  FROM maj
+),
+maj_keys AS (SELECT DISTINCT year, school_name, gno FROM maj2 WHERE gno IS NOT NULL),
+maj_schools AS (SELECT DISTINCT year, school_name FROM maj2),
+cov AS (
+  SELECT
+    g26.sbase, g26.campus, g26.gno, y.year,
+    CASE
+      WHEN EXISTS (
+        SELECT 1 FROM maj_keys m
+         WHERE m.year = y.year
+           AND m.gno = g26.gno
+           AND m.school_name = g26.sbase || CASE WHEN g26.campus <> '' THEN '(' || g26.campus || ')' ELSE '' END
+      ) THEN 'group'
+      WHEN EXISTS (
+        SELECT 1 FROM maj_schools m
+         WHERE m.year = y.year
+           AND (m.school_name = g26.sbase || CASE WHEN g26.campus <> '' THEN '(' || g26.campus || ')' ELSE '' END
+                OR (g26.campus <> '' AND m.school_name = g26.sbase))
+      ) THEN 'school'
+      ELSE 'none'
+    END AS lvl
+  FROM g26
+  CROSS JOIN (VALUES (2023), (2024), (2025)) AS y(year)
+),
+adm26_names AS (SELECT DISTINCT school_name FROM public.admission_scores WHERE year = 2026),
+adm_all_names AS (SELECT DISTINCT school_name FROM public.admission_scores),
+major_names AS (SELECT DISTINCT school_name FROM public.major_scores),
 pair26 AS (
   SELECT DISTINCT sbase, campus FROM grp WHERE year = 2026 AND campus <> ''
 ),
@@ -173,9 +218,9 @@ metrics AS (
          || ';2023=' || COALESCE(s23::text, '—')
     FROM detail
 
-  -- 6) 专业分覆盖门（R2）：以 2026 在招组为分母
+  -- 6) 专业分覆盖门（R2）：校级（school_name）
   UNION ALL
-  SELECT 'major_cov', 'L1/L2 精确命中（school_name 含校名）', count(*)::text
+  SELECT 'major_cov', '校级命中（school_name 含校名）', count(*)::text
     FROM g26
    WHERE EXISTS (
      SELECT 1 FROM public.major_scores m
@@ -212,6 +257,52 @@ metrics AS (
           WHERE m.school_name = g26.sbase OR position(g26.sbase IN m.school_name) > 0
        )
      )
+
+  -- 6b) 组级覆盖（只有 2023 有组号；2024/2025 应为 0/≈0）
+  UNION ALL
+  SELECT 'major_group_cov', year::text || ' 组级命中', count(*)::text
+    FROM cov WHERE lvl = 'group' GROUP BY year
+  UNION ALL
+  SELECT 'major_group_cov', year::text || ' 仅校级', count(*)::text
+    FROM cov WHERE lvl = 'school' GROUP BY year
+  UNION ALL
+  SELECT 'major_group_cov', year::text || ' 无专业数据', count(*)::text
+    FROM cov WHERE lvl = 'none' GROUP BY year
+  UNION ALL
+  SELECT 'major_group_cov', '2023 可解析组号行数', count(*)::text
+    FROM maj2 WHERE year = 2023 AND gno IS NOT NULL
+  UNION ALL
+  SELECT 'major_group_cov', '2024 可解析组号行数', count(*)::text
+    FROM maj2 WHERE year = 2024 AND gno IS NOT NULL
+  UNION ALL
+  SELECT 'major_group_cov', '2025 可解析组号行数', count(*)::text
+    FROM maj2 WHERE year = 2025 AND gno IS NOT NULL
+  UNION ALL
+  SELECT 'major_group_cov', '2025 major_group 非空行数', count(*)::text
+    FROM public.major_scores WHERE year = 2025 AND COALESCE(major_group, '') <> ''
+
+  -- 6c) 两个分母口径（A=2026 在招，B=四年在招）
+  UNION ALL
+  SELECT 'denominator', 'A 分母：2026 在招院校数', count(*)::text FROM adm26_names
+  UNION ALL
+  SELECT 'denominator', 'A 并集：2026 在招 ∪ 专业分院校', count(*)::text
+    FROM (SELECT school_name FROM adm26_names UNION SELECT school_name FROM major_names) u
+  UNION ALL
+  SELECT 'denominator', 'A 缺专业分院校数（含并集口径）', count(*)::text
+    FROM adm26_names a
+   WHERE NOT EXISTS (
+     SELECT 1 FROM major_names m
+      WHERE m.school_name = a.school_name OR position(a.school_name IN m.school_name) > 0
+   )
+  UNION ALL
+  SELECT 'denominator', 'B 分母：四年在招院校数', count(*)::text FROM adm_all_names
+  UNION ALL
+  SELECT 'denominator', 'B 缺专业分院校数', count(*)::text
+    FROM adm_all_names a
+   WHERE NOT EXISTS (
+     SELECT 1 FROM major_names m
+      WHERE m.school_name = a.school_name OR position(a.school_name IN m.school_name) > 0
+   )
 
   -- 7) 表结构核实
   UNION ALL
