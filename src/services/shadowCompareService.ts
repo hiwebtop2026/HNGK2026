@@ -72,25 +72,23 @@ export type ShadowLogRecord = ShadowCompareEntry & { ts: number };
  * 注意：`group_code` 来自 `s.code`，是**年度域 6 位 group_code**（如 029207），
  * 同一 group_uid 跨年可能对应不同 group_code，因此它**不是** v7 的 group_uid，
  * 禁止直接用于 `.in('group_uid', …)`，也禁止由它反推 uid。
+ *
+ * `groupUid` / `uidStatus` 只能由数据层下发（v7 映射/新视图），影子只读这两个字段；
+ * 缺任意一个即 no-op 并记 skipped，不做任何正则推断。
  */
 export interface ShadowGroupSnapshot {
   group_code: string;
   school_name: string;
+  groupUid?: string | null;
+  uidStatus?: ShadowGroupUidStatus | null;
   score2026?: number | null;
   score2025: number | null;
   score2024: number | null;
   score2023: number | null;
 }
 
-/**
- * v7 group_uid 映射注入点：由数据侧按 (group_code, school_name, year) 解析。
- * 拿不到 uid（返回 null）时，影子直接 no-op 并记 skipped。
- */
-export type ShadowGroupUidResolver = (input: {
-  group_code: string;
-  school_name: string;
-  year: number;
-}) => string | null;
+/** 数据层下发的 uid 状态：锚定（有跨年历史）/ 年度域（无历史） */
+export type ShadowGroupUidStatus = 'anchored' | 'annual_domain';
 
 export interface ShadowViewRow {
   group_uid: string;
@@ -112,8 +110,6 @@ export interface ShadowCompareOptions {
   timeoutMs?: number;
   /** 测试注入用；生产走 staging 视图只读查询 */
   query?: ShadowQuery;
-  /** v7 映射解析器；未注入时使用 activeResolver（默认为空映射） */
-  resolveGroupUid?: ShadowGroupUidResolver;
 }
 
 export interface ShadowHealth {
@@ -182,35 +178,27 @@ export function isShadowGroupUid(value: unknown): value is string {
 }
 
 /**
- * 年度域 uid：`y_` + 16 位小写 hex。
+ * 年度域 uid 的**格式**校验：`y_` + 16 位小写 hex。
  *
+ * 只做格式判断，不承担状态判定；是否有历史一律以数据层 `uidStatus === 'annual_domain'` 为准。
  * 「939」是 v7 payload 里 unresolved 的**数量**，不是前缀；
- * 旧实现 `/^939\d{2}$/` 在 10,374 行里命中 0，切勿再用 group_code 规则判断年度域。
+ * 旧实现 `/^939\d{2}$/` 在 10,374 行里命中 0，切勿再用 group_code 规则推断年度域。
  */
 export function isAnnualDomainGroupUid(groupUid: string): boolean {
   return typeof groupUid === 'string' && /^y_[0-9a-f]{16}$/.test(groupUid);
 }
 
-/**
- * v7 映射默认空实现。
- * 数据侧未注入映射前，影子拿不到 group_uid → no-op（不发视图请求）并记 skipped，
- * 避免现网 `v_major_scores_norm` 404（PGRST205）。
- */
-export const emptyShadowGroupUidResolver: ShadowGroupUidResolver = () => null;
-
-let activeGroupUidResolver: ShadowGroupUidResolver = emptyShadowGroupUidResolver;
-
-/** 数据侧接入 v7 映射后注入；传 null 恢复为空映射（影子 no-op） */
-export function setShadowGroupUidResolver(resolver: ShadowGroupUidResolver | null): void {
-  activeGroupUidResolver = resolver ?? emptyShadowGroupUidResolver;
+/** 数据层状态是否可用（anchored / annual_domain 之外一律视为未知） */
+export function isShadowGroupUidStatus(value: unknown): value is ShadowGroupUidStatus {
+  return value === 'anchored' || value === 'annual_domain';
 }
 
-/** 旧路径的对比基准：取最新一个有值的年度线；年度域 uid 视为无历史 */
+/** 旧路径的对比基准：取最新一个有值的年度线；数据层标记 annual_domain 的组视为无历史 */
 export function getOldShadowBaseline(
   group: ShadowGroupSnapshot,
-  groupUid?: string | null
+  uidStatus?: ShadowGroupUidStatus | null
 ): { year: number; score: number } | null {
-  if (groupUid && isAnnualDomainGroupUid(groupUid)) return null;
+  if ((uidStatus ?? group.uidStatus) === 'annual_domain') return null;
   const candidates: Array<[number, number | null | undefined]> = [
     [2026, group.score2026],
     [2025, group.score2025],
@@ -234,18 +222,20 @@ function minScoreForYear(rows: ShadowViewRow[], year: number): number | null {
 
 /**
  * 单组对比（纯函数）：只决定认领来源与分差，不读取任何考生信息。
- * - groupUid 非合法 v7 uid：不下结论、不猜历史，claim_source=none + skipped；
- * - 年度域 `y_`：强制 none / 无分差 / name_hit_2023=false；
- * - claim_source=uid：视图有该 group_uid 的行；
- * - claim_source=name：只有归一化校名能对上（L4 名称认领）；
- * - claim_source=none：都没有。
+ *
+ * - `groupUid` 非合法 v7 uid，或 `uidStatus` 缺失/未知：no-op，claim_source=none + skipped；
+ * - `uidStatus='annual_domain'`：无历史，claim_source=none / 无分差 / name_hit_2023=false；
+ * - `uidStatus='anchored'`：视图有该 group_uid 的行 → uid 认领；
+ *   否则归一化校名能对上 → name 认领（L4，仅 2023 置 name_hit_2023）。
  */
 export function compareShadowGroup(
   group: ShadowGroupSnapshot,
-  groupUid: string,
   newRows: ShadowViewRow[]
 ): Pick<ShadowCompareEntry, 'group_uid' | 'claim_source' | 'score_diff' | 'name_hit_2023' | 'skipped'> {
-  if (!isShadowGroupUid(groupUid)) {
+  const groupUid = group.groupUid;
+  const uidStatus = group.uidStatus;
+
+  if (!isShadowGroupUid(groupUid) || !isShadowGroupUidStatus(uidStatus)) {
     return {
       group_uid: typeof groupUid === 'string' ? groupUid.slice(0, 64) : '',
       claim_source: 'none',
@@ -255,7 +245,7 @@ export function compareShadowGroup(
     };
   }
 
-  if (isAnnualDomainGroupUid(groupUid)) {
+  if (uidStatus === 'annual_domain') {
     return {
       group_uid: groupUid,
       claim_source: 'none',
@@ -265,7 +255,7 @@ export function compareShadowGroup(
     };
   }
 
-  const baseline = getOldShadowBaseline(group, groupUid);
+  const baseline = getOldShadowBaseline(group, uidStatus);
   const uidRows = newRows.filter(row => row.group_uid === groupUid);
   const targetName = normalizeSchoolName(group.school_name || '');
   const nameRows = targetName
@@ -507,8 +497,9 @@ function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T> {
  * 执行一次影子对比。
  * 返回值为便于测试/调试的日志条目；调用方（旧路径）必须忽略它。
  *
- * 关键约束：`s.code` 是年度域 group_code，不是 v7 group_uid。
- * 只有 resolver 解析出合法 uid 的组才进入视图查询；其余组 no-op 并记 skipped。
+ * 关键约束：`s.code` 是年度域 group_code，不是 v7 group_uid；
+ * 影子只读数据层下发的 `groupUid` + `uidStatus`，缺任意一个即 no-op + skipped，
+ * 绝不由 group_code 反推 uid，也不把 group_code 传进 `in('group_uid', …)`。
  */
 export async function runShadowCompare(
   groups: ShadowGroupSnapshot[],
@@ -523,28 +514,19 @@ export async function runShadowCompare(
   if (validGroups.length === 0) return [];
 
   const requestId = options.requestId ?? createRequestId();
-  const resolver = options.resolveGroupUid ?? activeGroupUidResolver;
 
   const oldStarted = nowMs();
   // 旧路径基准在内存中计算，这里只计量它本身的耗时，不改变任何旧逻辑
   const planned = validGroups.map(group => {
-    const baseline = getOldShadowBaseline(group);
-    let resolved: string | null = null;
-    try {
-      resolved = resolver({
-        group_code: group.group_code,
-        school_name: group.school_name,
-        year: baseline?.year ?? 0,
-      });
-    } catch {
-      // 映射异常同样按「拿不到 uid」处理
-      resolved = null;
-    }
-    return { group, uid: isShadowGroupUid(resolved) ? resolved : null, rawUid: resolved };
+    getOldShadowBaseline(group); // 仅用于 old_ms 计量，结果不参与用户可见逻辑
+    const uid = isShadowGroupUid(group.groupUid) ? group.groupUid : null;
+    const status = isShadowGroupUidStatus(group.uidStatus) ? group.uidStatus : null;
+    return { group, uid, status };
   });
   const oldMs = roundMs(nowMs() - oldStarted);
 
-  const queryable = planned.filter(item => item.uid !== null);
+  // 只有「合法 uid + anchored」才查视图；年度域无历史、未知状态不查
+  const queryable = planned.filter(item => item.uid !== null && item.status === 'anchored');
   const newStarted = nowMs();
   let rows: ShadowViewRow[] = [];
   let error: string | null = null;
@@ -568,15 +550,20 @@ export async function runShadowCompare(
 
   // 对比本身也计入 new_ms；日志写入在计时结束之后，避免日志抬高 P95
   const compared = planned.map(item => {
-    if (item.uid === null) {
-      // 无 uid / uid 格式未知：不下结论、不猜历史，不计入错误率
+    if (item.uid === null || item.status === null) {
+      // 无 uid / 状态未知：不下结论、不猜历史，不计入错误率
       return {
-        group_uid: typeof item.rawUid === 'string' ? item.rawUid.slice(0, 64) : '',
+        group_uid: typeof item.group.groupUid === 'string' ? item.group.groupUid.slice(0, 64) : '',
         claim_source: 'none' as ShadowClaimSource,
         score_diff: null,
         name_hit_2023: false,
         skipped: true,
+        queried: false,
       };
+    }
+    if (item.status === 'annual_domain') {
+      // 年度域无历史：不查视图，也不算错误
+      return { ...compareShadowGroup(item.group, rows), queried: false };
     }
     if (error) {
       return {
@@ -585,18 +572,20 @@ export async function runShadowCompare(
         score_diff: null,
         name_hit_2023: false,
         skipped: false,
+        queried: true,
       };
     }
-    return compareShadowGroup(item.group, item.uid, rows);
+    return { ...compareShadowGroup(item.group, rows), queried: true };
   });
   const newMs = roundMs(nowMs() - newStarted);
 
-  const entries: ShadowCompareEntry[] = compared.map(item => ({
+  const entries: ShadowCompareEntry[] = compared.map(({ queried, ...item }) => ({
     ...item,
     old_ms: oldMs,
-    new_ms: item.skipped ? 0 : newMs,
-    ok: error === null,
-    error,
+    new_ms: item.skipped || !queried ? 0 : newMs,
+    // 只有真正查了视图的 anchored 组才可能计入失败
+    ok: queried ? error === null : true,
+    error: queried ? error : null,
     request_id: requestId,
   }));
 

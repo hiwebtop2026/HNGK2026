@@ -61,41 +61,43 @@ import {
   isShadowEnabled,
   isShadowFlagOn,
   isShadowGroupUid,
+  isShadowGroupUidStatus,
   isShadowKillSwitchOn,
   recordShadowEntry,
   runShadowCompare,
   startShadowCompare,
   type ShadowCompareEntry,
   type ShadowGroupSnapshot,
+  type ShadowGroupUidStatus,
 } from './shadowCompareService';
+import { V7_ANCHORED_UIDS, V7_ANNUAL_DOMAIN_UIDS } from './__fixtures__/v7GroupUids';
 
-const hex16 = (value: number): string => value.toString(16).padStart(16, '0');
-
-// v7 真实口径的样本：939 个年度域 uid、2,019 个锚定 uid。
-// （「939」是 unresolved 数量，不是前缀；这里不再使用 939001 之类的人造 group_code。）
-const V7_ANNUAL_UIDS = Array.from({ length: 939 }, (_, index) => `y_${hex16(index + 1)}`);
-const V7_ANCHORED_UIDS = Array.from({ length: 2019 }, (_, index) => `g_${hex16(index + 1)}`);
-
-// 架构师给出的真实 uid 样本
-const G_UID_A = 'g_961e64c2dba13d3c';
-const G_UID_B = 'g_b3462accfe7ba251';
+// 真实 v7 样本：939 个 unresolved 年度域 uid + 2,019 个锚定 uid
+const G_UID_A = V7_ANCHORED_UIDS[0]; // g_b47e9b50a0e1e479（北京大学 2023 组 02）
+const G_UID_B = V7_ANCHORED_UIDS[1];
+const Y_UID = V7_ANNUAL_DOMAIN_UIDS[0]; // y_21250749f4d1883d（清华大学 2026 unresolved）
 
 const group = (
   groupCode: string,
   schoolName: string,
-  scores: { s2026?: number | null; s2025?: number | null; s2024?: number | null; s2023?: number | null } = {}
+  options: {
+    uid?: string | null;
+    status?: ShadowGroupUidStatus | string | null;
+    s2026?: number | null;
+    s2025?: number | null;
+    s2024?: number | null;
+    s2023?: number | null;
+  } = {}
 ): ShadowGroupSnapshot => ({
   group_code: groupCode,
   school_name: schoolName,
-  score2026: scores.s2026 ?? null,
-  score2025: scores.s2025 ?? null,
-  score2024: scores.s2024 ?? null,
-  score2023: scores.s2023 ?? null,
+  groupUid: options.uid ?? null,
+  uidStatus: (options.status ?? null) as ShadowGroupUidStatus | null,
+  score2026: options.s2026 ?? null,
+  score2025: options.s2025 ?? null,
+  score2024: options.s2024 ?? null,
+  score2023: options.s2023 ?? null,
 });
-
-const resolverFrom = (map: Record<string, string>) =>
-  (input: { group_code: string; school_name: string; year: number }): string | null =>
-    map[`${input.group_code}#${input.year}`] ?? null;
 
 const viewCalls = () => h.calls.filter(call => call.table === SHADOW_VIEW_NAME);
 
@@ -130,7 +132,9 @@ afterEach(() => {
 
 describe('flag 读取（默认 off，写死 === "1"）', () => {
   it('未设置 flag 时为 off，且不发任何新路径请求', async () => {
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 600 })]);
+    const entries = await runShadowCompare([
+      group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 600 }),
+    ]);
 
     expect(isShadowFlagOn()).toBe(false);
     expect(isShadowEnabled()).toBe(false);
@@ -140,17 +144,19 @@ describe('flag 读取（默认 off，写死 === "1"）', () => {
 
   it.each(['0', 'true', 'yes', ' 1', 'on'])('flag=%s 时为 off', async value => {
     vi.stubEnv('VITE_SHADOW_GROUP_UID', value);
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 600 })]);
+    const entries = await runShadowCompare([
+      group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 600 }),
+    ]);
 
     expect(isShadowFlagOn()).toBe(false);
     expect(entries).toEqual([]);
     expect(viewCalls()).toEqual([]);
   });
 
-  it('flag=1 但 v7 映射未接入时 no-op：不发视图请求，只记 skipped', async () => {
+  it('flag=1 但数据层未下发 groupUid/uidStatus 时 no-op：不发视图请求，只记 skipped', async () => {
     vi.stubEnv('VITE_SHADOW_GROUP_UID', '1');
 
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 608 })]);
+    const entries = await runShadowCompare([group('029207', '太原师范学院(01)', { s2025: 608 })]);
 
     expect(isShadowEnabled()).toBe(true);
     expect(viewCalls()).toEqual([]);
@@ -168,7 +174,9 @@ describe('flag 读取（默认 off，写死 === "1"）', () => {
     vi.stubEnv('VITE_SHADOW_GROUP_UID', '1');
     sessionStorage.setItem(SHADOW_KILL_KEY, '1');
 
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 600 })]);
+    const entries = await runShadowCompare([
+      group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 600 }),
+    ]);
 
     expect(isShadowKillSwitchOn()).toBe(true);
     expect(isShadowEnabled()).toBe(false);
@@ -177,7 +185,9 @@ describe('flag 读取（默认 off，写死 === "1"）', () => {
   });
 
   it('startShadowCompare 在 flag off 时立即返回且不发请求', async () => {
-    startShadowCompare([group('029207', '山东大学(01)', { s2025: 600 })]);
+    startShadowCompare([
+      group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 600 }),
+    ]);
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(viewCalls()).toEqual([]);
@@ -190,7 +200,7 @@ describe('flag 读取（默认 off，写死 === "1"）', () => {
     expect(import.meta.env.VITE_SHADOW_GROUP_UID).toBeUndefined();
     expect(isShadowFlagOn()).toBe(false);
 
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 600 })]);
+    const entries = await runShadowCompare([group('029207', '太原师范学院(01)', { s2025: 600 })]);
     expect(entries).toEqual([]);
     expect(viewCalls()).toEqual([]);
   });
@@ -200,7 +210,7 @@ describe('flag 读取（默认 off，写死 === "1"）', () => {
     (window as unknown as Record<string, unknown>).VITE_SHADOW_GROUP_UID = '1';
 
     expect(isShadowFlagOn()).toBe(false);
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 600 })]);
+    const entries = await runShadowCompare([group('029207', '太原师范学院(01)', { s2025: 600 })]);
     expect(entries).toEqual([]);
     expect(viewCalls()).toEqual([]);
 
@@ -218,86 +228,130 @@ describe('flag 读取（默认 off，写死 === "1"）', () => {
   });
 });
 
-describe('v7 uid 口径', () => {
-  it('合法 uid 只接受 [gy]_ + 16 位 hex', () => {
-    expect(isShadowGroupUid(G_UID_A)).toBe(true);
-    expect(isShadowGroupUid(G_UID_B)).toBe(true);
-    expect(isShadowGroupUid(V7_ANNUAL_UIDS[0])).toBe(true);
+describe('v7 uid 口径（真实样本）', () => {
+  it('夹具来自 v7 映射：939 个 y_ + 2,019 个 g_ 且格式全部合法', () => {
+    expect(V7_ANNUAL_DOMAIN_UIDS).toHaveLength(939);
+    expect(V7_ANCHORED_UIDS).toHaveLength(2019);
+    expect(V7_ANNUAL_DOMAIN_UIDS.every(uid => /^y_[0-9a-f]{16}$/.test(uid))).toBe(true);
+    expect(V7_ANCHORED_UIDS.every(uid => /^g_[0-9a-f]{16}$/.test(uid))).toBe(true);
+  });
 
-    // 6 位 group_code / 旧 HL 代码 / 大写 / 位数不符 一律不是 uid
+  it('合法 uid 只接受 [gy]_ + 16 位 hex；6 位 group_code 不得当 uid', () => {
+    expect(isShadowGroupUid(G_UID_A)).toBe(true);
+    expect(isShadowGroupUid(Y_UID)).toBe(true);
+
     ['029207', 'HL202', '939001', '93901', 'G_961e64c2dba13d3c', 'g_961e64c2dba13d3', 'g_961e64c2dba13d3cff'].forEach(value => {
       expect(isShadowGroupUid(value)).toBe(false);
     });
   });
 
-  it('939 个年度域 uid 全部命中；2,019 个 g_ 全部不命中', () => {
-    expect(V7_ANNUAL_UIDS).toHaveLength(939);
-    expect(V7_ANCHORED_UIDS).toHaveLength(2019);
-
-    expect(V7_ANNUAL_UIDS.every(uid => isAnnualDomainGroupUid(uid))).toBe(true);
+  it('939 个年度域 uid 全部命中格式；2,019 个 g_ 全部不命中', () => {
+    expect(V7_ANNUAL_DOMAIN_UIDS.every(uid => isAnnualDomainGroupUid(uid))).toBe(true);
     expect(V7_ANCHORED_UIDS.some(uid => isAnnualDomainGroupUid(uid))).toBe(false);
   });
 
-  it('未知格式不得当「有历史」：claim_source=none + skipped，即使视图有同名行', () => {
-    const target = group('029207', '山东大学(01)', { s2025: 608, s2023: 600 });
-    const rows = [
-      { group_uid: '029207', school_name: '山东大学', year: 2023, min_score: 590 },
-      { group_uid: 'g_0000000000000001', school_name: '山东大学', year: 2023, min_score: 590 },
-    ];
+  it('状态只看 uidStatus，不由 y_/g_ 前缀推断', () => {
+    // g_ 但数据层标 annual_domain → 按年度域处理
+    const annualWithGPrefix = group('029207', '太原师范学院(01)', {
+      uid: G_UID_A,
+      status: 'annual_domain',
+      s2023: 600,
+    });
+    expect(compareShadowGroup(annualWithGPrefix, [])).toMatchObject({
+      claim_source: 'none',
+      score_diff: null,
+      name_hit_2023: false,
+      skipped: false,
+    });
 
-    expect(compareShadowGroup(target, '029207', rows)).toEqual({
-      group_uid: '029207',
+    // y_ 但数据层标 anchored → 不因前缀被强制判为无历史
+    const anchoredWithYPrefix = group('029207', '太原师范学院(01)', {
+      uid: Y_UID,
+      status: 'anchored',
+      s2025: 600,
+    });
+    expect(compareShadowGroup(anchoredWithYPrefix, [
+      { group_uid: Y_UID, school_name: '太原师范学院', year: 2025, min_score: 590 },
+    ])).toMatchObject({ claim_source: 'uid', score_diff: 10, skipped: false });
+  });
+
+  it('uidStatus 缺失/未知时 no-op + skipped，不猜历史', () => {
+    const target = group('029207', '太原师范学院(01)', { uid: G_UID_A, s2025: 608, s2023: 600 });
+    const rows = [{ group_uid: G_UID_A, school_name: '太原师范学院', year: 2023, min_score: 590 }];
+
+    expect(compareShadowGroup(target, rows)).toEqual({
+      group_uid: G_UID_A,
       claim_source: 'none',
       score_diff: null,
       name_hit_2023: false,
       skipped: true,
     });
+
+    expect(isShadowGroupUidStatus('unresolved')).toBe(false);
+    expect(
+      compareShadowGroup(group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'unresolved' }), rows).skipped
+    ).toBe(true);
   });
 
   it('6 位 group_code 不得被当成 uid（回归）', () => {
     const target = group('004102', '北京大学(02)', { s2023: 800 });
 
     expect(isShadowGroupUid(target.group_code)).toBe(false);
+    // 旧基准仍可计算，但没有数据层 uid 时不得参与对比
     expect(getOldShadowBaseline(target)).not.toBeNull();
-    // 即使视图里出现 group_code 形式的 group_uid，也不参与对比
-    const result = compareShadowGroup(target, target.group_code, [
+
+    const result = compareShadowGroup(target, [
       { group_uid: '004102', school_name: '北京大学', year: 2023, min_score: 790 },
     ]);
     expect(result.claim_source).toBe('none');
+    expect(result.name_hit_2023).toBe(false);
     expect(result.skipped).toBe(true);
     expect(result.score_diff).toBeNull();
   });
 
-  it('年度域 y_ ui：无历史、无分差、L4 命中为 0', () => {
-    const target = group('029207', '山东大学(01)', { s2023: 641 });
-    const annualUid = V7_ANNUAL_UIDS[0];
-    const rows = [{ group_uid: annualUid, school_name: '山东大学', year: 2023, min_score: 620 }];
+  it('939 个 y_ 全部 claim_source=none、L4=0', () => {
+    const results = V7_ANNUAL_DOMAIN_UIDS.map(uid =>
+      compareShadowGroup(
+        group('029207', '太原师范学院(01)', { uid, status: 'annual_domain', s2023: 600 }),
+        [
+          { group_uid: uid, school_name: '太原师范学院', year: 2023, min_score: 590 },
+          { group_uid: V7_ANCHORED_UIDS[0], school_name: '太原师范学院', year: 2023, min_score: 580 },
+        ]
+      )
+    );
 
-    expect(getOldShadowBaseline(target, annualUid)).toBeNull();
-    expect(compareShadowGroup(target, annualUid, rows)).toEqual({
-      group_uid: annualUid,
-      claim_source: 'none',
-      score_diff: null,
-      name_hit_2023: false,
-      skipped: false,
-    });
+    expect(results).toHaveLength(939);
+    expect(results.every(result => result.claim_source === 'none')).toBe(true);
+    expect(results.every(result => result.name_hit_2023 === false)).toBe(true);
+    expect(results.every(result => result.score_diff === null)).toBe(true);
+  });
+
+  it('年度域 uid 即使视图有行也不发查询', async () => {
+    vi.stubEnv('VITE_SHADOW_GROUP_UID', '1');
+    h.rows = [{ group_uid: Y_UID, school_name: '清华大学', year: 2026, min_score: 800 }];
+
+    const entries = await runShadowCompare([
+      group('000304', '清华大学(04)', { uid: Y_UID, status: 'annual_domain', s2026: 828 }),
+    ]);
+
+    expect(viewCalls()).toEqual([]);
+    expect(entries[0]).toMatchObject({ claim_source: 'none', score_diff: null, skipped: false });
   });
 });
 
-describe('影子对比口径（映射 + 只读视图）', () => {
+describe('影子对比口径（只读视图 + 真实 uid）', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_SHADOW_GROUP_UID', '1');
   });
 
-  it('按 v7 uid 认领并计算分差（旧线 - 新线）', async () => {
-    h.rows = [{ group_uid: G_UID_A, school_name: '山东大学', year: 2025, min_score: 600 }];
+  it('按真实 g_ uid 认领并计算分差，in(group_uid) 只收到 uid', async () => {
+    h.rows = [{ group_uid: G_UID_A, school_name: '太原师范学院', year: 2025, min_score: 600 }];
 
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 608 })], {
-      resolveGroupUid: resolverFrom({ '029207#2025': G_UID_A }),
-      requestId: 'req-uid',
-    });
+    const entries = await runShadowCompare(
+      [group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 608 })],
+      { requestId: 'req-uid' }
+    );
 
-    expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       group_uid: G_UID_A,
       claim_source: 'uid',
@@ -309,15 +363,43 @@ describe('影子对比口径（映射 + 只读视图）', () => {
     });
     const uidOps = viewCalls().flatMap(call => call.ops).filter(op => op.startsWith('in:group_uid='));
     expect(uidOps).toEqual([`in:group_uid=${G_UID_A}`]);
-    // 不能把 6 位 group_code 带进 group_uid 查询
     expect(uidOps.join('|')).not.toContain('029207');
   });
 
+  it('同一 g_ uid 跨年对应不同 group_code 时，仍按 uid 对比', async () => {
+    // 真实映射：g_961e64c2dba13d3c = 太原师范学院 2023/029207、2024/029604、2025/029704
+    const crossYearUid = 'g_961e64c2dba13d3c';
+    h.rows = [
+      { group_uid: crossYearUid, school_name: '太原师范学院', year: 2025, min_score: 500 },
+      { group_uid: crossYearUid, school_name: '太原师范学院', year: 2024, min_score: 490 },
+      { group_uid: crossYearUid, school_name: '太原师范学院', year: 2023, min_score: 480 },
+    ];
+
+    const entries = await runShadowCompare(
+      [
+        group('029207', '太原师范学院(01)', { uid: crossYearUid, status: 'anchored', s2023: 480 }),
+        group('029604', '太原师范学院(01)', { uid: crossYearUid, status: 'anchored', s2024: 490 }),
+        group('029704', '太原师范学院(01)', { uid: crossYearUid, status: 'anchored', s2025: 500 }),
+      ],
+      { requestId: 'req-cross-year' }
+    );
+
+    expect(entries.map(item => item.score_diff)).toEqual([0, 0, 0]);
+    expect(entries.every(item => item.group_uid === crossYearUid && item.claim_source === 'uid')).toBe(true);
+    const uidOps = viewCalls().flatMap(call => call.ops).filter(op => op.startsWith('in:group_uid='));
+    expect(uidOps).toEqual([`in:group_uid=${crossYearUid}`]);
+    ['029207', '029604', '029704'].forEach(code => expect(uidOps.join('|')).not.toContain(code));
+  });
+
   it('uid 查不到时按归一化校名认领，2023 年为 L4 命中', () => {
-    const target = group('029207', '某某大学(02)', { s2023: 590 });
+    const target = group('030503', '某某大学(02)', {
+      uid: G_UID_A,
+      status: 'anchored',
+      s2023: 590,
+    });
     const rows = [{ group_uid: G_UID_B, school_name: '某某大学', year: 2023, min_score: 585 }];
 
-    expect(compareShadowGroup(target, G_UID_A, rows)).toEqual({
+    expect(compareShadowGroup(target, rows)).toEqual({
       group_uid: G_UID_A,
       claim_source: 'name',
       score_diff: 5,
@@ -327,9 +409,9 @@ describe('影子对比口径（映射 + 只读视图）', () => {
   });
 
   it('新路径无对应行时 claim_source=none，不伪造分差', () => {
-    const target = group('029207', '无数据大学(01)', { s2025: 600 });
+    const target = group('030503', '无数据大学(01)', { uid: G_UID_A, status: 'anchored', s2025: 600 });
 
-    expect(compareShadowGroup(target, G_UID_A, [])).toEqual({
+    expect(compareShadowGroup(target, [])).toEqual({
       group_uid: G_UID_A,
       claim_source: 'none',
       score_diff: null,
@@ -341,36 +423,31 @@ describe('影子对比口径（映射 + 只读视图）', () => {
   it('新路径报错时只记 error，不抛出异常（旧路径可继续）', async () => {
     h.error = { message: 'relation "v_major_scores_norm" does not exist' };
 
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 608 })], {
-      resolveGroupUid: resolverFrom({ '029207#2025': G_UID_A }),
-      requestId: 'req-error',
-    });
+    const entries = await runShadowCompare(
+      [group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 608 })],
+      { requestId: 'req-error' }
+    );
 
-    expect(entries).toHaveLength(1);
-    expect(entries[0].ok).toBe(false);
-    expect(entries[0].claim_source).toBe('none');
-    expect(entries[0].score_diff).toBeNull();
+    expect(entries[0]).toMatchObject({ ok: false, claim_source: 'none', score_diff: null, skipped: false });
     expect(entries[0].error).toContain('does not exist');
-    expect(entries[0].skipped).toBe(false);
   });
 
   it('新路径超时不阻塞旧路径，记为 error', async () => {
     const neverResolve = () => new Promise<never>(() => {});
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 608 })], {
-      resolveGroupUid: resolverFrom({ '029207#2025': G_UID_A }),
-      query: neverResolve,
-      timeoutMs: 5,
-    });
+    const entries = await runShadowCompare(
+      [group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 608 })],
+      { query: neverResolve, timeoutMs: 5 }
+    );
 
     expect(entries[0].ok).toBe(false);
     expect(entries[0].error).toContain('shadow_timeout');
   });
 
   it('仅发 SELECT，没有任何写请求', async () => {
-    h.rows = [{ group_uid: G_UID_A, school_name: '山东大学', year: 2025, min_score: 600 }];
-    await runShadowCompare([group('029207', '山东大学(01)', { s2025: 608 })], {
-      resolveGroupUid: resolverFrom({ '029207#2025': G_UID_A }),
-    });
+    h.rows = [{ group_uid: G_UID_A, school_name: '太原师范学院', year: 2025, min_score: 600 }];
+    await runShadowCompare([
+      group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 608 }),
+    ]);
 
     expect(h.calls.length).toBeGreaterThan(0);
     h.calls.forEach(call => {
@@ -381,7 +458,7 @@ describe('影子对比口径（映射 + 只读视图）', () => {
     });
   });
 
-  it('491 个跨年复用 group_code 不会进入 group_uid 查询、不会混校', async () => {
+  it('491 个跨年复用 group_code 一个都不进 uid 查询、不混校', async () => {
     const source = readFileSync('src/data/schoolData.ts', 'utf8');
     const rowPattern = /\{ code: '([^']+)', name: '([^']+)'[^}]*score2025: ([^,]+), score2024: ([^,]+), score2023: ([^,]+)/g;
     const rows: Array<{ code: string; name: string }> = [];
@@ -397,38 +474,30 @@ describe('影子对比口径（映射 + 只读视图）', () => {
     // ① 这些 code 都不是合法 uid
     expect(reusedCodes.every(code => !isShadowGroupUid(code))).toBe(true);
 
-    // ② 无 v7 映射时：影子完全不发请求，全部 skipped
+    // ② 数据层未下发 uid 时：完全不发请求，全部 skipped
     const snapshots = reusedCodes.map(code => group(code, `${code}测试大学(01)`, { s2025: 600 }));
     const entries = await runShadowCompare(snapshots, { requestId: 'req-reused' });
     expect(viewCalls()).toEqual([]);
     expect(entries).toHaveLength(491);
     expect(entries.every(item => item.skipped && item.claim_source === 'none')).toBe(true);
 
-    // ③ 同一 code 对应两所学校时必须各自映射到不同 uid，避免混校
+    // ③ 同一 group_code 对应两所学校时，必须按数据层 uid 分开对比，避免混校
     h.rows = [
-      { group_uid: G_UID_A, school_name: '上海交通大学', year: 2024, min_score: 700 },
-      { group_uid: G_UID_B, school_name: '上海海事大学', year: 2024, min_score: 600 },
+      { group_uid: G_UID_A, school_name: '上海交通大学', year: 2025, min_score: 700 },
+      { group_uid: G_UID_B, school_name: '上海海事大学', year: 2025, min_score: 600 },
     ];
     const mixed = await runShadowCompare(
       [
-        group('HL70402', '上海交通大学(02)', { s2025: 710, s2024: 705 }),
-        group('HL70402', '上海海事大学(02)', { s2025: 610, s2024: 605 }),
+        group('HL70402', '上海交通大学(02)', { uid: G_UID_A, status: 'anchored', s2025: 710 }),
+        group('HL70402', '上海海事大学(02)', { uid: G_UID_B, status: 'anchored', s2025: 610 }),
       ],
-      {
-        // 同一 group_code，按 (school_name, year) 解析出不同 uid
-        resolveGroupUid: input =>
-          input.school_name.includes('交通')
-            ? G_UID_A
-            : input.school_name.includes('海事')
-            ? G_UID_B
-            : null,
-        requestId: 'req-mixed',
-      }
+      { requestId: 'req-mixed' }
     );
 
     expect(mixed).toHaveLength(2);
-    expect(mixed[0]).toMatchObject({ group_uid: G_UID_A, claim_source: 'uid', score_diff: 5 });
-    expect(mixed[1]).toMatchObject({ group_uid: G_UID_B, claim_source: 'uid', score_diff: 5 });
+    expect(mixed[0]).toMatchObject({ group_uid: G_UID_A, claim_source: 'uid', score_diff: 10 });
+    expect(mixed[1]).toMatchObject({ group_uid: G_UID_B, claim_source: 'uid', score_diff: 10 });
+
     const uidOps = viewCalls().flatMap(call => call.ops).filter(op => op.startsWith('in:group_uid='));
     expect(uidOps.join('|')).not.toContain('HL70402');
     expect(uidOps.join('|')).toContain(G_UID_A);
@@ -442,10 +511,10 @@ describe('日志字段与隐私', () => {
   });
 
   it('console 日志只含约定字段，不含考生分数/选科/昵称', async () => {
-    h.rows = [{ group_uid: G_UID_A, school_name: '山东大学', year: 2025, min_score: 600 }];
-    await runShadowCompare([group('029207', '山东大学(01)', { s2025: 608 })], {
-      resolveGroupUid: resolverFrom({ '029207#2025': G_UID_A }),
-    });
+    h.rows = [{ group_uid: G_UID_A, school_name: '太原师范学院', year: 2025, min_score: 600 }];
+    await runShadowCompare([
+      group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 608 }),
+    ]);
 
     const infoCalls = (console.info as unknown as { mock: { calls: unknown[][] } }).mock.calls;
     const payload = infoCalls.find(call => call[0] === '[shadow_compare_log]')?.[1] as Record<string, unknown>;
@@ -471,13 +540,13 @@ describe('日志字段与隐私', () => {
 
   it('sessionStorage 环只保留最近 100 条，且不是整段数组覆盖', () => {
     for (let i = 0; i < 150; i += 1) {
-      recordShadowEntry(entry({ group_uid: `g_${hex16(i)}`, request_id: `req-${i}` }));
+      recordShadowEntry(entry({ group_uid: V7_ANCHORED_UIDS[i], request_id: `req-${i}` }));
     }
 
     const log = getShadowLog();
     expect(log).toHaveLength(SHADOW_LOG_LIMIT);
-    expect(log[0].group_uid).toBe(`g_${hex16(50)}`);
-    expect(log[log.length - 1].group_uid).toBe(`g_${hex16(149)}`);
+    expect(log[0].group_uid).toBe(V7_ANCHORED_UIDS[50]);
+    expect(log[log.length - 1].group_uid).toBe(V7_ANCHORED_UIDS[149]);
 
     // 固定槽位：单条日志独立 key，不存在整段数组的 JSON 读写
     expect(sessionStorage.getItem(SHADOW_LOG_KEY)).toBeNull();
@@ -501,7 +570,7 @@ describe('客户端自动关（kill switch 只停影子）', () => {
   it('100 次窗口内错误率 >1% 时写 kill switch 并停止影子', () => {
     for (let i = 0; i < 100; i += 1) {
       recordShadowEntry(
-        entry({ group_uid: `g_${hex16(i)}`, ok: i >= 2, error: i < 2 ? 'shadow_view_query_failed' : null })
+        entry({ group_uid: V7_ANCHORED_UIDS[i], ok: i >= 2, error: i < 2 ? 'shadow_view_query_failed' : null })
       );
     }
 
@@ -513,7 +582,9 @@ describe('客户端自动关（kill switch 只停影子）', () => {
 
   it('100 次窗口内 P95 延迟增量 >50ms 时写 kill switch', () => {
     for (let i = 0; i < 100; i += 1) {
-      recordShadowEntry(entry({ group_uid: `g_${hex16(i)}`, old_ms: 1, new_ms: 1 + SHADOW_P95_DELTA_LIMIT_MS + 5 }));
+      recordShadowEntry(
+        entry({ group_uid: V7_ANCHORED_UIDS[i], old_ms: 1, new_ms: 1 + SHADOW_P95_DELTA_LIMIT_MS + 5 })
+      );
     }
 
     expect(isShadowKillSwitchOn()).toBe(true);
@@ -530,7 +601,7 @@ describe('客户端自动关（kill switch 只停影子）', () => {
 
   it('健康窗口不触发 kill switch', () => {
     for (let i = 0; i < 100; i += 1) {
-      recordShadowEntry(entry({ group_uid: `g_${hex16(i)}`, old_ms: 1, new_ms: 2 }));
+      recordShadowEntry(entry({ group_uid: V7_ANCHORED_UIDS[i], old_ms: 1, new_ms: 2 }));
     }
 
     expect(isShadowKillSwitchOn()).toBe(false);
@@ -540,7 +611,9 @@ describe('客户端自动关（kill switch 只停影子）', () => {
   it('kill switch 只停影子，不影响旧路径（不抛异常、不发请求）', async () => {
     sessionStorage.setItem(SHADOW_KILL_KEY, '1');
 
-    const entries = await runShadowCompare([group('029207', '山东大学(01)', { s2025: 608 })]);
+    const entries = await runShadowCompare([
+      group('029207', '太原师范学院(01)', { uid: G_UID_A, status: 'anchored', s2025: 608 }),
+    ]);
     expect(entries).toEqual([]);
     expect(viewCalls()).toEqual([]);
   });

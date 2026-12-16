@@ -1066,6 +1066,9 @@ export async function filterSchoolsWithMajors(
     pendingSchools.map(s => ({
       group_code: s.code,
       school_name: s.name,
+      // 只有数据层下发 v7 映射时才可对比；旧数据缺失即 skipped，绝不由 code 反推
+      groupUid: s.groupUid ?? null,
+      uidStatus: s.uidStatus ?? null,
       score2026: s.score2026 ?? null,
       score2025: s.score2025,
       score2024: s.score2024,

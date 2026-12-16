@@ -77,6 +77,7 @@ import { filterSchoolsAsync } from './volunteerUtils';
 import type { SchoolScore } from './dataUtils';
 import { cacheService } from '../services/cacheService';
 import { getShadowLog } from '../services/shadowCompareService';
+import { V7_ANCHORED_UIDS } from '../services/__fixtures__/v7GroupUids';
 import { REFERENCE_YEAR } from '../config/examYearConfig';
 
 const distributionRows = (year: number): Row[] =>
@@ -133,7 +134,12 @@ const majorRow = (schoolName: string, majorName: string, group: string, minScore
   updated_at: '',
 });
 
-const schoolGroup = (name: string, code: string, scores: [number, number, number]): SchoolScore => ({
+const schoolGroup = (
+  name: string,
+  code: string,
+  scores: [number, number, number],
+  v7: { uid: string; status: 'anchored' | 'annual_domain' }
+): SchoolScore => ({
   code,
   name,
   subject: 0,
@@ -146,11 +152,17 @@ const schoolGroup = (name: string, code: string, scores: [number, number, number
   score2025: scores[1],
   score2024: scores[2],
   score2023: null,
+  groupUid: v7.uid,
+  uidStatus: v7.status,
 });
 
+// 数据层下发的真实 v7 uid（来自 group-uid-map-v5.csv）
+const G_UID_A = V7_ANCHORED_UIDS[0];
+const G_UID_B = V7_ANCHORED_UIDS[1];
+
 const fixtureSchools = (): SchoolScore[] => [
-  schoolGroup('海南测试大学(01)', 'HL202', [610, 608, 606]),
-  schoolGroup('另一测试大学(01)', 'HL303', [588, 586, 584]),
+  schoolGroup('海南测试大学(01)', 'HL202', [610, 608, 606], { uid: G_UID_A, status: 'anchored' }),
+  schoolGroup('另一测试大学(01)', 'HL303', [588, 586, 584], { uid: G_UID_B, status: 'anchored' }),
 ];
 
 const runFilter = () =>
@@ -174,10 +186,10 @@ beforeEach(() => {
       majorRow('海南测试大学', '计算机科学与技术', '(01)', 610),
       majorRow('另一测试大学', '电子信息工程', '(01)', 588),
     ],
-    // staging 视图：group_uid 口径的历史线
+    // staging 视图：group_uid 口径的历史线（真实 v7 uid，与 s.code 不同域）
     v_major_scores_norm: [
-      { group_uid: 'HL202', school_name: '海南测试大学', year: 2025, min_score: 600 },
-      { group_uid: 'HL303', school_name: '另一测试大学', year: 2025, min_score: 580 },
+      { group_uid: G_UID_A, school_name: '海南测试大学', year: 2025, min_score: 600 },
+      { group_uid: G_UID_B, school_name: '另一测试大学', year: 2025, min_score: 580 },
     ],
   };
   vi.stubEnv('VITE_SHADOW_GROUP_UID', '');
@@ -221,7 +233,33 @@ describe('志愿生成路径接入 L2 影子双读', () => {
     const log = getShadowLog();
     expect(log.length).toBeGreaterThan(0);
     expect(log.every(item => item.request_id)).toBe(true);
-    expect(log.some(item => item.group_uid === 'HL202')).toBe(true);
+    expect(log.some(item => item.group_uid === G_UID_A)).toBe(true);
+
+    // .in('group_uid') 必须收到 v7 uid，不能是旧路径的 HLxxx group_code
+    const uidOps = viewCalls().flatMap(call => call.ops).filter(op => op.startsWith('in:group_uid='));
+    expect(uidOps.join('|')).toContain(G_UID_A);
+    expect(uidOps.join('|')).not.toContain('HL202');
+    expect(uidOps.join('|')).not.toContain('HL303');
+  });
+
+  it('数据层未下发 groupUid/uidStatus 时影子 no-op：不发视图请求', async () => {
+    cacheService.clear();
+    localStorage.clear();
+    h.calls.length = 0;
+    vi.stubEnv('VITE_SHADOW_GROUP_UID', '1');
+
+    const schools = fixtureSchools().map(school => {
+      const copy = { ...school };
+      delete copy.groupUid;
+      delete copy.uidStatus;
+      return copy;
+    });
+    const results = await filterSchoolsAsync(schools, 600, 10, 0, 2, [], [], [], [], '稳妥', [], [], [], '海南');
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(viewCalls()).toEqual([]);
+    expect(results.length).toBeGreaterThan(0);
+    expect(getShadowLog().every(item => item.skipped)).toBe(true);
   });
 
   it('新路径视图报错时旧结果正常，仅记 error 日志', async () => {
