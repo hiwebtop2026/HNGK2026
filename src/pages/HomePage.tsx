@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Upload, GraduationCap, ChevronRight, MapPin, Award, Sparkles, Target, Zap, BookOpen,
   Cpu, Radio, Lightbulb, Stethoscope, TrendingUp, Scale, Palette, Database, RefreshCw,
@@ -18,6 +18,12 @@ import { loadStaticSchoolData } from '../data/schoolDataLoader';
 import { ALL_MAJORS, MAJOR_CATEGORIES as ALL_MAJOR_CATEGORIES, getMajorsByCategory } from '../data/majorData';
 import { STRATEGY_CONFIGS, type StrategyType } from '../store/appStore';
 import { majorScoreService } from '../services/majorScoreService';
+import {
+  extractPlanInput,
+  getPlanRestoreMessage,
+  savePlan,
+  type PlanRestoreFailure,
+} from '../services/planPersistence';
 
 const majorIcons: Record<string, React.ReactNode> = {
   cs: <Cpu className="w-5 h-5" />,
@@ -61,6 +67,7 @@ function ThemeToggle() {
 
 export function HomePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     isAuthenticated,
     user,
@@ -127,6 +134,14 @@ export function HomePage() {
     document.title = '智能高考志愿助理';
     checkAuth();
   }, [checkAuth]);
+
+  // 结果页方案恢复失败会带 state 跳回首页，这里提示原因并清掉一次性 state
+  useEffect(() => {
+    const state = location.state as { planRestoreError?: PlanRestoreFailure } | null;
+    if (!state?.planRestoreError) return;
+    setError(getPlanRestoreMessage(state.planRestoreError));
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate, setError]);
 
   // 页面初始化时主动加载当前地区数据（解决schoolData为空导致无法生成志愿的问题）
   useEffect(() => {
@@ -534,6 +549,13 @@ export function HomePage() {
       }
 
       setResults(results);
+
+      // 持久化「输入快照 + 结果」，供结果页刷新后恢复；只写白名单字段
+      savePlan({
+        input: extractPlanInput(useAppStore.getState()),
+        results,
+        ownerId: useAuthStore.getState().user?.id ?? null,
+      });
       
       // 记录志愿生成行为
       if (isAuthenticated) {

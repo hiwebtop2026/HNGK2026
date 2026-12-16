@@ -11,6 +11,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    setupFiles: ['./src/test/setup.ts'],
     // run 模式无需 API 服务器，禁用可避免 localhost 探测并加快启动
     api: false,
     coverage: {

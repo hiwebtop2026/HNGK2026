@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { clearPersistedPlan } from '../services/planPersistence';
 
 // P2：客户端不再持久化邮箱明文。历史版本写入的 key 会在登录成功后主动清理。
 const REMEMBER_EMAIL_KEY = 'hngk_remember_email';
@@ -625,6 +626,8 @@ export const useAuthStore = create<AuthState>((set) => {
   },
 
   logout: async () => {
+    // 登出即清理结果页方案快照，避免同一浏览器换账号后读到上一账号的方案
+    clearPersistedPlan();
     try {
       if (isSupabaseConfigured && supabase) {
         const { data: { session } } = await supabase.auth.getSession();

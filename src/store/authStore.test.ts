@@ -84,6 +84,22 @@ describe('useAuthStore 在未配置 Supabase 时的行为', () => {
     expect(useAuthStore.getState().user).toBeNull();
   });
 
+  it('sessionStorage.removeItem 抛错时 logout 不中断，仍清空登录态', async () => {
+    useAuthStore.setState({ isAuthenticated: true, user: { id: 'u1', email: 'a@b.com', nickname: '小明', registeredAt: '' } });
+    const spy = vi.spyOn(window.Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('SecurityError: storage access denied');
+    });
+
+    try {
+      await expect(useAuthStore.getState().logout()).resolves.toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().user).toBeNull();
+  });
+
   it('checkAuth 在未配置后端时置为未登录', async () => {
     useAuthStore.setState({ isAuthenticated: true });
 
