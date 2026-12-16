@@ -5,8 +5,9 @@
 --       不写库、不改结构、不需要 service_role。
 -- 输出：section / item / value，可直接与
 --       data-governance/offline-group-mapping-report-2023-2026.md 对照。
--- 口径：宽松键 = school_base + campus + group_no；严格键 = 再叠加 subject_rule（000/0 归一为 0）。
---       不使用 group_code（跨年复用）。group_no 为空时不参与严格匹配。
+-- 口径：宽松键 = school_base + campus + group_no；严格键 = 再叠加 subject_code（000/0/不限 归一为 0）。
+--       subject_code 为唯一真源：数字码排序去重（45≡54→45），文本规则（物+化(2科必选) 等）显式映射为数字码。
+--       不使用 group_code（跨年复用）。group_no 为空时不参与严格匹配；group_no 只做展示，跨年关联走 group_uid。
 -- ============================================================
 
 WITH adm_raw AS (
@@ -57,7 +58,20 @@ step2 AS (
         THEN (regexp_match(gbase, '[（(]([^（）()]+)[）)]$'))[1]
       ELSE NULL
     END AS campus,
-    CASE WHEN subj IN ('', '0', '000') THEN '0' ELSE subj END AS subj_n,
+    CASE
+      WHEN subj IN ('', '0', '000', '不限') THEN '0'
+      WHEN subj ~ '^[0-9]+$'
+        THEN (SELECT string_agg(d, '' ORDER BY d)
+                FROM (SELECT DISTINCT unnest(string_to_array(subj, NULL)) AS d) q)
+      WHEN subj = '物+化(2科必选)' THEN '45'
+      WHEN subj = '物+化+生(3科必选)' THEN '456'
+      WHEN subj = '史+政(2科必选)' THEN '78'
+      WHEN subj LIKE '必选%' THEN
+        CASE left(substr(subj, 3), 1)
+          WHEN '物' THEN '4' WHEN '化' THEN '5' WHEN '生' THEN '6'
+          WHEN '政' THEN '7' WHEN '史' THEN '8' WHEN '地' THEN '9' ELSE subj END
+      ELSE subj
+    END AS subj_n,
     CASE
       WHEN regexp_replace(COALESCE(gno_raw, ''), '[()]', '', 'g') ~ '^\d+$'
         THEN (regexp_replace(COALESCE(gno_raw, ''), '[()]', '', 'g'))::int::text
@@ -303,6 +317,21 @@ metrics AS (
      SELECT 1 FROM major_names m
       WHERE m.school_name = a.school_name OR position(a.school_name IN m.school_name) > 0
    )
+
+  -- 6d) 选科编码双轨（45/54）与组号分带
+  UNION ALL
+  SELECT 'subject_code', '投档表文本型选科规则行数（已归一为数字码）', count(*)::text
+    FROM grp WHERE subj_n !~ '^[0-9]+$'
+  UNION ALL
+  SELECT 'subject_code', '2026 同时出现 45 与 54 的校数（归一后应为 0）', count(*)::text
+    FROM (SELECT sbase FROM grp WHERE year = 2026 AND subj_n IN ('45', '54')
+           GROUP BY sbase HAVING count(DISTINCT subj_n) > 1) t
+  UNION ALL
+  SELECT 'subject_code', '2026 组号 >=80 的组数（跨年只在同带内匹配）', count(*)::text
+    FROM g26 WHERE gno ~ '^[0-9]+$' AND gno::int >= 80
+  UNION ALL
+  SELECT 'subject_code', '2026 组号 <80 的组数', count(*)::text
+    FROM g26 WHERE gno ~ '^[0-9]+$' AND gno::int < 80
 
   -- 7) 表结构核实
   UNION ALL
