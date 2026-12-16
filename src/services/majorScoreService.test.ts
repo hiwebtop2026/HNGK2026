@@ -118,3 +118,52 @@ describe('majorScoreService.getBySchoolAndProvince', () => {
     expect(result).toHaveLength(1);
   });
 });
+
+describe('majorScoreService.getStrictSameSchoolMajors', () => {
+  it('只保留归一化后同名的记录（严格同名，不做宽松兜底）', async () => {
+    h.resolver = () => ({
+      data: [
+        row({ id: 'a', school_name: '北京大学', major_name: '计算机科学与技术' }),
+        row({ id: 'b', school_name: '北京大学医学部', major_name: '临床医学' }),
+      ],
+      error: null,
+    });
+
+    const result = await majorScoreService.getStrictSameSchoolMajors('北京大学', '海南');
+
+    expect(result.rows.map(r => r.school_name)).toEqual(['北京大学']);
+    // 供调用方做母体歧义判断：北大与北大医学部是两所招生实体
+    expect(result.distinctSchoolNames).toEqual(['北京大学', '北京大学医学部']);
+  });
+
+  it('没有精确同名记录时返回空数组，而不是把 ilike 命中原样返回', async () => {
+    h.resolver = () => ({
+      data: [row({ id: 'c', school_name: '中国地质大学(北京)', major_name: '地质学' })],
+      error: null,
+    });
+
+    const result = await majorScoreService.getStrictSameSchoolMajors('中国地质大学', '海南');
+
+    expect(result.rows).toEqual([]);
+    expect(result.distinctSchoolNames).toEqual(['中国地质大学(北京)']);
+  });
+
+  it('查询报错时返回空结果而不是抛错', async () => {
+    h.resolver = () => ({ data: null, error: { message: 'boom' } });
+
+    await expect(majorScoreService.getStrictSameSchoolMajors('北京大学', '海南')).resolves.toEqual({
+      rows: [],
+      distinctSchoolNames: [],
+    });
+  });
+
+  it('空结果不写缓存：数据刚导入后重试能拿到新数据', async () => {
+    h.resolver = () => ({ data: [], error: null });
+    await majorScoreService.getStrictSameSchoolMajors('电子科技大学', '海南');
+
+    h.resolver = () => ({ data: [row({ school_name: '电子科技大学' })], error: null });
+    const result = await majorScoreService.getStrictSameSchoolMajors('电子科技大学', '海南');
+
+    expect(result.rows).toHaveLength(1);
+  });
+});

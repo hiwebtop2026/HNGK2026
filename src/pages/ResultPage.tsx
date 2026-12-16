@@ -8,6 +8,7 @@ import { useAppStore } from '../store/appStore';
 import { useAuthStore } from '../store/authStore';
 import { useUsageStore } from '../store/usageStore';
 import { exportToExcel } from '../utils/volunteerUtils';
+import { MajorDataScopeBadge } from '../components/MajorDataScopeBadge';
 import { parseSubjectRequirement, matchMajorCategories, MAJOR_CATEGORIES } from '../utils/dataUtils';
 import { calculateRiskAssessment } from '../utils/trendAnalyzer';
 import { TARGET_YEAR, REFERENCE_YEAR } from '../config/examYearConfig';
@@ -528,6 +529,11 @@ export function ResultPage() {
                             <div className="flex items-center gap-2">
                               <GraduationCap className={`w-4 h-4 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />
                               <span className={`text-sm font-medium ${isDark ? 'text-blue-300' : 'text-blue-700'}`}>可报考专业推荐</span>
+                              <MajorDataScopeBadge
+                                scope={volunteer.majorDataScope}
+                                parentSchoolName={volunteer.majorDataParentName}
+                                isDark={isDark}
+                              />
                             </div>
                             <div className="flex items-center gap-2">
                               {volunteer.matchedMajors && volunteer.matchedMajors.length > 0 && (
