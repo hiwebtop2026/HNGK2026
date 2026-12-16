@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { HashRouter as Router, Routes, Route, useLocation, Link } from 'react-router-dom';
 import { HomePage } from '@/pages/HomePage';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
+import { PlanRestoreGate } from '@/components/PlanRestoreGate';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 // 路由级代码分割：首页保持同步加载，其余页面按访问时加载，
@@ -64,7 +65,9 @@ export default function App() {
               path="/result"
               element={
                 <ProtectedRoute>
-                  <ResultPage />
+                  <PlanRestoreGate>
+                    <ResultPage />
+                  </PlanRestoreGate>
                 </ProtectedRoute>
               }
             />
