@@ -80,6 +80,7 @@ describe('fetchAllPages', () => {
   });
 
   it('total 为页大小整数倍时，末页 416（PGRST103）按正常结束处理', async () => {
+    // 仅旧版 PostgREST 越界返回 416；生产是 200 + []（空页终止，见上一组用例），此处为本地 mock。
     const rangeError = { code: 'PGRST103', message: 'Requested range not satisfiable' };
     const fetchPage = vi.fn(async (from: number) => {
       // 1000 条 = 500 × 2，第 3 次 range(1000, 1499) 越界，PostgREST 返回 416

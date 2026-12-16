@@ -139,6 +139,7 @@ describe('admissionScoreService.getByProvinceAndYear（#3 投档线主链路）'
   });
 
   it('total 为 500 整数倍时，末页 416 按成功处理且不打 error 日志', async () => {
+    // 仅旧版 PostgREST 越界返回 416；生产是 200 + []（空页终止），此处为本地 mock。
     const rangeError = { code: 'PGRST103', message: 'Requested range not satisfiable' };
     h.resolver = (call) => {
       // 1000 条 = 500 × 2，第 3 次 range(1000, 1499) 越界，PostgREST 返回 416
