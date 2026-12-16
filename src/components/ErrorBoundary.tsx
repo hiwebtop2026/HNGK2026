@@ -1,5 +1,10 @@
 import { Component, type ReactNode, type ErrorInfo } from 'react';
-import { chunkReloadRuntime, isChunkLoadError, reloadOnceForChunkLoadError } from '../utils/chunkReload';
+import {
+  CHUNK_RELOAD_MIN_VISIBLE_MS,
+  isChunkLoadError,
+  markAutoReloaded,
+  reloadWithCacheBust,
+} from '../utils/chunkReload';
 
 interface Props {
   children: ReactNode;
@@ -20,6 +25,9 @@ interface State {
  * 不再 reload（避免循环白屏），由用户手动刷新。
  */
 export class ErrorBoundary extends Component<Props, State> {
+  /** 自动重载的延迟句柄（保证「正在加载新版本…」至少展示 CHUNK_RELOAD_MIN_VISIBLE_MS） */
+  private reloadTimer: number | null = null;
+
   constructor(props: Props) {
     super(props);
     this.state = { hasError: false, error: null, chunkReloading: false };
@@ -34,9 +42,20 @@ export class ErrorBoundary extends Component<Props, State> {
       console.error('[ErrorBoundary] 捕获渲染异常:', error, errorInfo);
     }
     if (!isChunkLoadError(error)) return;
-    // 每会话最多一次：reloaded 时重载已触发，blocked/unavailable 落到手动页
-    if (reloadOnceForChunkLoadError() === 'reloaded') {
-      this.setState({ chunkReloading: true });
+    // 每会话最多一次：blocked/unavailable 直接落手动页
+    if (markAutoReloaded() !== 'marked') return;
+    this.setState({ chunkReloading: true });
+    // 最小展示窗口：reload 往往 < 200ms，先让「正在加载新版本…」绘制出来再跳
+    this.reloadTimer = window.setTimeout(() => {
+      this.reloadTimer = null;
+      reloadWithCacheBust();
+    }, CHUNK_RELOAD_MIN_VISIBLE_MS);
+  }
+
+  componentWillUnmount(): void {
+    if (this.reloadTimer !== null) {
+      window.clearTimeout(this.reloadTimer);
+      this.reloadTimer = null;
     }
   }
 
@@ -46,9 +65,13 @@ export class ErrorBoundary extends Component<Props, State> {
     window.location.hash = '#/';
   };
 
-  /** 手动刷新：不再经过自动重载逻辑，用户自己决定重试 */
+  /** 手动刷新：同样带时间戳，绕开 gh-pages index.html 的 max-age 缓存 */
   handleReload = () => {
-    chunkReloadRuntime.replace();
+    if (this.reloadTimer !== null) {
+      window.clearTimeout(this.reloadTimer);
+      this.reloadTimer = null;
+    }
+    reloadWithCacheBust();
   };
 
   render(): ReactNode {
