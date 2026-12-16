@@ -1,15 +1,17 @@
 /**
- * 发版窗口期的 chunk 加载失败兜底（R1.2）。
+ * 发版窗口期的 chunk 加载失败兜底（R1.3）。
  *
  * 场景：部署新产物后仍停留在旧页面的用户点「一键生成」，旧 `ResultPage-*.js` 已 404 →
  * `TypeError: Failed to fetch dynamically imported module`。
  *
  * 规则：
+ * - **只有 ErrorBoundary 一条重载路径**：先渲染「正在加载新版本…」≥300ms 再 `location.replace`，
+ *   避免 reload 过快导致提示来不及绘制；不再有 preloadError 的「立即重载」旁路；
  * - `sessionStorage` **布尔标记**，每会话最多自动重载一次；标记在 reload **之前**写入，
  *   成功后不清除；
  * - `sessionStorage` 不可用 / 被 webview 清空时，用 URL 上的 `?__r=<ts>` 兜底把标记补回去；
  * - 手动「刷新页面」也走 `buildReloadUrl`（带时间戳），绕开 gh-pages `index.html` 的 max-age 缓存；
- * - preloadError 监听与 ErrorBoundary 共用本模块，不另写一套判断。
+ * - 清 `?__r=` 必须**在路由初始化之后**做，且保留 `window.history.state`（含 `usr`，即使为 null）。
  */
 
 export const CHUNK_RELOAD_STORAGE_KEY = 'hngk_chunk_reload_done';
@@ -29,7 +31,6 @@ const CHUNK_ERROR_PATTERNS = [
   'loading css chunk',
 ] as const;
 
-export type ChunkReloadResult = 'reloaded' | 'blocked' | 'unavailable';
 export type ChunkReloadMarkResult = 'marked' | 'blocked' | 'unavailable';
 
 /**
@@ -101,6 +102,7 @@ export function markAutoReloaded(): ChunkReloadMarkResult {
 export function buildReloadUrl(href: string, stamp: number = Date.now()): string {
   try {
     const url = new URL(href);
+    // set 而非 append：地址上永远只有一个 __r
     url.searchParams.set(RELOAD_QUERY_PARAM, String(stamp));
     return url.toString();
   } catch {
@@ -121,6 +123,8 @@ export function reloadWithCacheBust(
 /**
  * `?__r` 兜底：webview 可能在刷新时清掉 sessionStorage，
  * 只要 URL 上还带着 `__r`，就把「已重载」标记补回去，避免二次自动重载。
+ *
+ * 必须在清参数**之前**调用（`main.tsx` 启动时），否则 URL 上已经没有 `__r` 了。
  */
 export function syncReloadMarkerFromUrl(href: string = window.location.href): boolean {
   try {
@@ -136,8 +140,11 @@ export function syncReloadMarkerFromUrl(href: string = window.location.href): bo
 }
 
 /**
- * 清掉 `?__r=`，并**保留** `window.history.state`（react-router 的 `usr` 存在这里，
- * 清空会导致路由状态丢失）。
+ * 清掉 `?__r=`，**保留** `window.history.state`（react-router 把 `usr` 存在这里，
+ * 清空或替换成 `{}` 都会让登录态的 `usr` 键丢失）。
+ *
+ * ⚠️ 调用时机：必须在路由初始化（HashRouter 写入 `{usr, key, idx}`）**之后**，
+ * 否则读到的是 `null`，替换后 state 里就没有 `usr` 了。
  */
 export function clearReloadQueryParam(
   options: { href?: string; replaceState?: (url: string) => void } = {}
@@ -151,6 +158,7 @@ export function clearReloadQueryParam(
       options.replaceState ??
       ((target: string) => {
         if (typeof window.history?.replaceState === 'function') {
+          // 原样传回当前 state（含 usr: null），不要构造新对象
           window.history.replaceState(window.history.state, '', target);
         }
       });
@@ -158,22 +166,6 @@ export function clearReloadQueryParam(
   } catch {
     // URL 解析失败时忽略，不影响主流程
   }
-}
-
-/**
- * 尝试自动重载一次（每会话最多一次）。
- * - `reloaded`：已写入标记并触发重载
- * - `blocked`：本会话已经重载过
- * - `unavailable`：sessionStorage 不可用 → 不重载（否则会无限循环）
- */
-export function reloadOnceForChunkLoadError(
-  options: { replace?: (url?: string) => void } = {}
-): ChunkReloadResult {
-  const replace = options.replace ?? chunkReloadRuntime.replace;
-  const mark = markAutoReloaded();
-  if (mark !== 'marked') return mark;
-  replace(buildReloadUrl(window.location.href));
-  return 'reloaded';
 }
 
 /**
@@ -190,41 +182,4 @@ export function requireModuleExport<T>(
     throw new TypeError(`Failed to fetch dynamically imported module: ${exportName}`);
   }
   return component as T;
-}
-
-/**
- * 安装 Vite preload 失败监听（`main.tsx` 启动时调用）。
- * - 允许重载：`preventDefault()` + 写标记 + 重载；
- * - 不允许重载（已重载过 / 存储不可用）：**不** preventDefault，让 Vite 抛原始错误，
- *   由 ErrorBoundary 走「页面已更新，请刷新」手动页。
- */
-export function installChunkReloadGuard(
-  target: Window = window,
-  replace?: (url?: string) => void
-): () => void {
-  const handler = (event: Event): void => {
-    if (reloadOnceForChunkLoadError(replace ? { replace } : {}) === 'reloaded') {
-      event.preventDefault();
-    }
-  };
-  target.addEventListener('vite:preloadError', handler);
-  return () => target.removeEventListener('vite:preloadError', handler);
-}
-
-/**
- * 启动序列（`main.tsx` 调用）：安装 preload 守卫 → 用 URL 兜底补标记 → 清理 `?__r=`。
- * 顺序不可颠倒：必须先补标记（此时 URL 上还有 `__r`），再清参数。
- */
-export function bootstrapChunkRecovery(
-  options: {
-    target?: Window;
-    href?: string;
-    replace?: (url?: string) => void;
-    replaceState?: (url: string) => void;
-  } = {}
-): () => void {
-  const off = installChunkReloadGuard(options.target ?? window, options.replace);
-  syncReloadMarkerFromUrl(options.href);
-  clearReloadQueryParam({ href: options.href, replaceState: options.replaceState });
-  return off;
 }

@@ -3,22 +3,16 @@ import {
   CHUNK_RELOAD_MIN_VISIBLE_MS,
   CHUNK_RELOAD_STORAGE_KEY,
   RELOAD_QUERY_PARAM,
-  bootstrapChunkRecovery,
   buildReloadUrl,
   chunkReloadRuntime,
   clearReloadQueryParam,
   hasAutoReloaded,
-  installChunkReloadGuard,
   isChunkLoadError,
   markAutoReloaded,
-  reloadOnceForChunkLoadError,
   reloadWithCacheBust,
   requireModuleExport,
   syncReloadMarkerFromUrl,
 } from './chunkReload';
-
-const originalReplace = chunkReloadRuntime.replace;
-let replaceMock: Mock<(url?: string) => void>;
 
 /** 模块加载时先保存原生描述符，测试里替换后按它恢复 */
 const originalSessionStorageDescriptor = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
@@ -52,6 +46,9 @@ function stubThrowingSessionStorage(): void {
     },
   });
 }
+
+const originalReplace = chunkReloadRuntime.replace;
+let replaceMock: Mock<(url?: string) => void>;
 
 beforeEach(() => {
   replaceMock = vi.fn<(url?: string) => void>();
@@ -92,24 +89,28 @@ describe('isChunkLoadError', () => {
   });
 });
 
-describe('markAutoReloaded / reloadOnceForChunkLoadError', () => {
-  it('首次：标记 marked 并写入 sessionStorage', () => {
+describe('markAutoReloaded（每会话一次）', () => {
+  it('首次：marked 并写入 sessionStorage', () => {
     expect(markAutoReloaded()).toBe('marked');
     expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe('1');
     expect(hasAutoReloaded()).toBe(true);
   });
 
-  it('已标记：再次调用返回 blocked', () => {
-    markAutoReloaded();
-    expect(markAutoReloaded()).toBe('blocked');
+  it('已标记：再次调用返回 blocked（与时间间隔无关）', () => {
+    vi.useFakeTimers();
+    const t0 = new Date('2026-12-16T12:00:00Z').getTime();
+    vi.setSystemTime(t0);
+
+    expect(markAutoReloaded()).toBe('marked');
+    for (const elapsed of [15_000, 25_000, 60_000, 300_000]) {
+      vi.setSystemTime(t0 + elapsed);
+      expect(markAutoReloaded()).toBe('blocked');
+    }
   });
 
-  it('sessionStorage 读写被禁用：unavailable 且不重载', () => {
+  it('sessionStorage 读被禁用：unavailable', () => {
     stubThrowingSessionStorage();
-
     expect(markAutoReloaded()).toBe('unavailable');
-    expect(reloadOnceForChunkLoadError()).toBe('unavailable');
-    expect(replaceMock).not.toHaveBeenCalled();
   });
 
   it('setItem 抛错（配额/策略）：unavailable 且不重载', () => {
@@ -121,30 +122,7 @@ describe('markAutoReloaded / reloadOnceForChunkLoadError', () => {
     });
 
     expect(markAutoReloaded()).toBe('unavailable');
-    expect(reloadOnceForChunkLoadError()).toBe('unavailable');
     expect(replaceMock).not.toHaveBeenCalled();
-  });
-
-  it('首次重载：先写标记再 replace，且 URL 带 __r 时间戳', () => {
-    const result = reloadOnceForChunkLoadError();
-
-    expect(result).toBe('reloaded');
-    expect(replaceMock).toHaveBeenCalledTimes(1);
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe('1');
-    expect(replaceMock.mock.calls[0][0]).toContain(`${RELOAD_QUERY_PARAM}=`);
-  });
-
-  it('15s / 25s / 60s / 5 分钟后重试都不再重载', () => {
-    vi.useFakeTimers();
-    const t0 = new Date('2026-12-16T12:00:00Z').getTime();
-    vi.setSystemTime(t0);
-
-    expect(reloadOnceForChunkLoadError()).toBe('reloaded');
-    for (const elapsed of [15_000, 25_000, 60_000, 300_000]) {
-      vi.setSystemTime(t0 + elapsed);
-      expect(reloadOnceForChunkLoadError()).toBe('blocked');
-    }
-    expect(replaceMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -157,11 +135,12 @@ describe('buildReloadUrl / reloadWithCacheBust', () => {
     expect(url.indexOf('__r=')).toBeLessThan(url.indexOf('#'));
   });
 
-  it('已带查询参数时用 & 追加', () => {
-    const url = buildReloadUrl('https://x.test/app/?a=1#/result', 42);
+  it('地址上已带 __r 时只保留一个（set 覆盖，不叠加）', () => {
+    const url = buildReloadUrl('https://x.test/app/?__r=111#/result', 222);
 
-    expect(url).toContain('a=1');
-    expect(url).toContain('__r=42');
+    expect(url.match(/__r=/g)).toHaveLength(1);
+    expect(url).toContain('__r=222');
+    expect(url).not.toContain('__r=111');
   });
 
   it('reloadWithCacheBust 用带 __r 的 URL 替换页面（手动刷新复用）', () => {
@@ -173,10 +152,11 @@ describe('buildReloadUrl / reloadWithCacheBust', () => {
   });
 });
 
-describe('syncReloadMarkerFromUrl', () => {
-  it('URL 带 __r 时把标记补回 sessionStorage（webview 清 storage 兜底）', () => {
+describe('syncReloadMarkerFromUrl（webview 清 storage 兜底）', () => {
+  it('URL 带 __r 时把标记补回 sessionStorage', () => {
     expect(syncReloadMarkerFromUrl('https://x.test/app/?__r=123#/result')).toBe(true);
     expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe('1');
+    expect(hasAutoReloaded()).toBe(true);
   });
 
   it('URL 不带 __r 时不写标记', () => {
@@ -190,7 +170,7 @@ describe('syncReloadMarkerFromUrl', () => {
   });
 });
 
-describe('clearReloadQueryParam', () => {
+describe('clearReloadQueryParam（保留 history.state）', () => {
   it('清掉 __r 并保留 hash', () => {
     const replaceState = vi.fn();
 
@@ -202,24 +182,58 @@ describe('clearReloadQueryParam', () => {
     expect(replaceState).toHaveBeenCalledWith('/HNGK2026/#/result');
   });
 
-  it('保留 window.history.state（react-router 的 usr）', () => {
+  it('保留含 usr 的 state（usr 为对象）', () => {
     const replaceState = vi.spyOn(window.history, 'replaceState');
-    window.history.replaceState({ usr: { path: '/result' } }, '', '/HNGK2026/#/result');
+    window.history.replaceState({ usr: { path: '/result' }, key: 'abc', idx: 0 }, '', '/HNGK2026/#/result');
     replaceState.mockClear();
 
     clearReloadQueryParam({ href: 'https://hiwebtop2026.github.io/HNGK2026/?__r=1#/result' });
 
-    expect(replaceState).toHaveBeenCalledTimes(1);
-    expect(replaceState.mock.calls[0][0]).toEqual({ usr: { path: '/result' } });
+    expect(replaceState.mock.calls[0][0]).toEqual({ usr: { path: '/result' }, key: 'abc', idx: 0 });
     expect(replaceState.mock.calls[0][2]).toBe('/HNGK2026/#/result');
   });
 
-  it('当前地址没有 __r 时不做任何事', () => {
+  it('usr 为 null 时也必须保留 usr 键（架构师口径）', () => {
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+    const state = { usr: null, key: 'k1', idx: 0 };
+    window.history.replaceState(state, '', '/HNGK2026/#/result');
+    replaceState.mockClear();
+
+    clearReloadQueryParam({ href: 'https://hiwebtop2026.github.io/HNGK2026/?__r=1#/result' });
+
+    const passed = replaceState.mock.calls[0][0] as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(passed, 'usr')).toBe(true);
+    expect(passed.usr).toBeNull();
+    expect(passed.key).toBe('k1');
+    expect(passed.idx).toBe(0);
+  });
+
+  it('当前地址没有 __r 时不做任何事（不碰 state）', () => {
     const replaceState = vi.fn();
 
     clearReloadQueryParam({ href: 'https://x.test/app/#/result', replaceState });
 
     expect(replaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe('启动/挂载序列：先补标记，路由初始化后再清参', () => {
+  it('URL 带 __r → 补标记成功；随后清参时 state 里的 usr 仍被保留', () => {
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+    window.history.replaceState({ usr: null, key: 'k9', idx: 0 }, '', '/HNGK2026/#/result?__r=1');
+    const href = 'https://hiwebtop2026.github.io/HNGK2026/?__r=1#/result';
+
+    // main.tsx：只补标记，不清参
+    expect(syncReloadMarkerFromUrl(href)).toBe(true);
+    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe('1');
+
+    // App.tsx 的 useEffect：路由初始化之后清参
+    replaceState.mockClear();
+    clearReloadQueryParam({ href });
+
+    const passed = replaceState.mock.calls[0][0] as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(passed, 'usr')).toBe(true);
+    expect(passed.key).toBe('k9');
   });
 });
 
@@ -256,83 +270,8 @@ describe('requireModuleExport', () => {
   });
 });
 
-describe('installChunkReloadGuard', () => {
-  it('允许重载时 preventDefault + 重载；已重载过则放行', () => {
-    const target = new EventTarget();
-    const off = installChunkReloadGuard(target as unknown as Window, replaceMock);
-
-    const first = new Event('vite:preloadError', { cancelable: true });
-    target.dispatchEvent(first);
-    expect(first.defaultPrevented).toBe(true);
-    expect(replaceMock).toHaveBeenCalledTimes(1);
-
-    const second = new Event('vite:preloadError', { cancelable: true });
-    target.dispatchEvent(second);
-    expect(second.defaultPrevented).toBe(false);
-    expect(replaceMock).toHaveBeenCalledTimes(1);
-
-    off();
-  });
-
-  it('storage 不可用（unavailable）时不 preventDefault，也不重载', () => {
-    stubThrowingSessionStorage();
-    const target = new EventTarget();
-    installChunkReloadGuard(target as unknown as Window, replaceMock);
-
-    const event = new Event('vite:preloadError', { cancelable: true });
-    target.dispatchEvent(event);
-
-    expect(event.defaultPrevented).toBe(false);
-    expect(replaceMock).not.toHaveBeenCalled();
-  });
-});
-
-describe('bootstrapChunkRecovery（main.tsx 启动序列）', () => {
-  it('先补标记再清参数：带 __r 的地址刷新后仍算「已重载」', () => {
-    const target = new EventTarget();
-    const replaceState = vi.fn();
-    const href = 'https://hiwebtop2026.github.io/HNGK2026/?__r=1800000000000#/result';
-
-    const off = bootstrapChunkRecovery({
-      target: target as unknown as Window,
-      href,
-      replace: replaceMock,
-      replaceState,
-    });
-
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBe('1');
-    expect(replaceState).toHaveBeenCalledWith('/HNGK2026/#/result');
-
-    // 标记已补：再触发 preloadError 不再 preventDefault、不再重载
-    const event = new Event('vite:preloadError', { cancelable: true });
-    target.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
-    expect(replaceMock).not.toHaveBeenCalled();
-
-    off();
-  });
-
-  it('地址不带 __r：不补标记，首次 preloadError 照常重载', () => {
-    const target = new EventTarget();
-    const replaceState = vi.fn();
-
-    bootstrapChunkRecovery({
-      target: target as unknown as Window,
-      href: 'https://hiwebtop2026.github.io/HNGK2026/#/result',
-      replace: replaceMock,
-      replaceState,
-    });
-
-    expect(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBeNull();
-    expect(replaceState).not.toHaveBeenCalled();
-
-    const event = new Event('vite:preloadError', { cancelable: true });
-    target.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
-    expect(replaceMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('loading 提示最小展示时长常量不小于 300ms', () => {
+describe('常量', () => {
+  it('loading 最小展示时长不小于 300ms', () => {
     expect(CHUNK_RELOAD_MIN_VISIBLE_MS).toBeGreaterThanOrEqual(300);
   });
 });
