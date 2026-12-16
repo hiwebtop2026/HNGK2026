@@ -145,22 +145,23 @@ export function savePlan({ input, results, ownerId, now = Date.now() }: SavePlan
   // 保证本次会话内从首页跳回结果页时不会误判为「无方案」。
   inMemoryPlanOwnerId = ownerId ?? null;
 
-  const plan: PersistedPlan = {
-    schemaVersion: PLAN_SCHEMA_VERSION,
-    planId: createPlanId(),
-    ownerId: ownerId ?? null,
-    generatedAt: new Date(now).toISOString(),
-    expiresAt: now + PLAN_TTL_MS,
-    input: extractPlanInput(input),
-    results,
-  };
-
   try {
+    const plan: PersistedPlan = {
+      schemaVersion: PLAN_SCHEMA_VERSION,
+      planId: createPlanId(),
+      ownerId: ownerId ?? null,
+      // new Date(now).toISOString() 在 now 非法时会抛 RangeError，
+      // 放入 try 内与存储写入一并兜底，savePlan 对外永不抛出。
+      generatedAt: new Date(now).toISOString(),
+      expiresAt: now + PLAN_TTL_MS,
+      input: extractPlanInput(input),
+      results,
+    };
     sessionStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(plan));
+    return plan;
   } catch {
     return null;
   }
-  return plan;
 }
 
 /**

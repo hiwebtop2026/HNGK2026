@@ -258,4 +258,18 @@ describe('存储异常降级', () => {
       spy.mockRestore();
     }
   });
+
+  it('now 非法导致 toISOString 抛错时 savePlan 返回 null，不抛出', () => {
+    let saved: ReturnType<typeof savePlan> | undefined;
+    expect(() => {
+      saved = savePlan({
+        input: makeInput(),
+        results: [makeResult(1)],
+        ownerId: OWNER,
+        now: Number.NaN,
+      });
+    }).not.toThrow();
+    expect(saved).toBeNull();
+    expect(sessionStorage.getItem(PLAN_STORAGE_KEY)).toBeNull();
+  });
 });
