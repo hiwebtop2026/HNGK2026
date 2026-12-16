@@ -1,8 +1,9 @@
-# L1 数据契约方案（修订版 v2，只方案不执行）
+# L1 数据契约方案（修订版 v3，只方案不执行）
 
-> 日期：2026-12-17　状态：**待审**（对应数据侧 v7 冻结包）
+> 日期：2026-12-17　状态：**待审，未定稿**（对应数据侧 v7 冻结包）
 > 范围：只出方案。不改代码、不建表、不执行 SQL、不碰生产 DDL。
-> 本版按架构师 5 条设计点修订：join 进 admission 视图（零额外请求）、ACL 定死为 definer + 只授视图、491/1,359 并列、字段改 required nullable、#36 分批方案列为 L2 前置。
+> v0–v2 已按架构师 5 条设计点修订（join 进 admission 视图、ACL 定死 definer、491/1,359 并列、required nullable、#36 分批）。
+> **v3 新增**：§3.4 `group_code` 前导零/格式实测与比较 SQL；§3.5 `agm_reader` 在基表 RLS 下的可读性判据、检查 SQL 与结论（加策略不改 owner）；§4.2 增补第 17–19 项校验。
 
 ---
 
@@ -97,7 +98,7 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 - **不含** `id / created_at / updated_at`：已核（`grep AdmissionScore` 仅接口声明，无业务读取）；`AdmissionScore` 三列改为可选或删除，属 L1 实现时的类型小改。
 - join 键：`(admission_scores.year = map.year AND admission_scores.group_code = map.group_code)`；映射表 PK 即 `(year, group_code)`，不会放大行数（PK 唯一）。
 - 不带 join 命中的行也必须保留（LEFT JOIN），保证行数与现状一致（10,911 / 本科批 10,808）。
-- `group_uid` 非空覆盖率（映射表 10,374 行 / 投档 10,911 行）：2026 **2,958/2,958**、2025 2,386/2,565、2024 2,243/2,422、2023 2,787/2,966；历史各年 **179 行无映射**（无组号或 `(year, group_code)` 去重），这些行 `group_uid=null`、`uid_status=null`，前端归一为 `none`。
+- `group_uid` 非空覆盖率（映射表 10,374 行 / 投档 10,911 行）：2026 **2,958/2,958**、2025 2,386/2,565、2024 2,243/2,422、2023 2,787/2,966；历史各年 **179 行无映射**，实测全部是 `HL####` 编码（见 §3.4），这些行 `group_uid=null`、`uid_status=null`，前端归一为 `none`。
 
 ### 3.2 `v_major_scores_norm`（专业分侧，严格四列）
 
@@ -131,6 +132,121 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 - **上线顺序（不可颠倒）**：建视图 → GRANT anon → loader 切到视图 → 生产验证 200 且行数一致 → 再 `REVOKE ALL ON admission_scores FROM anon, authenticated`。先 REVOKE 会直接打断现网。
 - 回滚：`GRANT SELECT ON admission_scores TO anon, authenticated;` 秒级恢复；视图可独立 DROP，不影响基表。
 
+### 3.4 `group_code` 格式实测（join 前提）
+
+**结论：两侧同为 `text`、保留前导零、精确等值可比；2026 侧 2,958/2,958 与映射表完全一致。**
+
+| 项 | 生产 `admission_scores.group_code` | 映射表 v7 |
+| --- | --- | --- |
+| 类型 | `text`（10,911/10,911 返回字符串，前导零保留） | `text`（CSV 原样，未做归一） |
+| 长度分布 | 6 位 10,796 行；5 位 69；4 位 35；3 位 11 | 6 位 10,259；5 位 69；4 位 35；3 位 11 |
+| 空值 / 空串 | **0 / 0** | **0 / 0** |
+| 前导零 | 3,427 行 | 3,427 行 |
+| 非纯数字 | **537 行 `HL####`** | **0**（不收录） |
+| 2026 精确匹配 | **2,958 / 2,958** | 同 |
+
+**两类例外（都与格式漂移有关，必须显式处理）**
+
+1. `HL####`（537 行 = 179/年 × 2023–2025，2026 为 0）
+   - 批次分布：本科批 434、本科批A段 92、本科提前批A段 11。
+   - 全部**无组号**，映射表不收录 → 视图中 `group_uid=null`；其中 434 行本科批本来就被 loader 的“无组号”路径跳过。
+2. 短数字码（115 行：2023 = 110、2024 = 5、2025/2026 = 0）
+   - 形如 `103`（北京大学）、`1001`，是**未补前导零**的写法；同一年内不存在 `103` 与 `000103` 并存（实测零宽重复对 = 0），跨年才出现（2023 `103` vs 2026 `000103`）。
+   - 映射表按原样收录这 115 个短码，故年内 join 仍精确命中。
+
+**join 安全规则**
+- 只做**字符串等值** `a.group_code = m.group_code`，且必须带 `year`（`(year, group_code)` 才是唯一键）。
+- **禁止** `::int`、`ltrim(code,'0')`、`zfill` 等归一：会把 2023 的 `103` 与 2026 的 `000103` 误并为同组，也会让 `HL####` 直接转换失败。
+- 视图定义中显式 `ON a.year = m.year AND a.group_code = m.group_code`，不得省略 year。
+
+**比较 SQL（只读，SQL Editor / anon 均可跑）**
+
+```sql
+-- 1) 类型与前导零：应返回 10,911 与 0
+SELECT count(*) AS rows_total,
+       count(*) FILTER (WHERE group_code IS NULL OR group_code = '') AS blank,
+       count(*) FILTER (WHERE group_code ~ '^[0-9]{6}$')            AS six_digit
+FROM public.admission_scores;
+
+-- 2) 短码与 HL 码样本
+SELECT year, group_code, school_name, batch_type
+FROM public.admission_scores
+WHERE group_code !~ '^[0-9]{6}$'
+ORDER BY year, group_code
+LIMIT 20;
+
+-- 3) 2026 与映射表精确匹配（应为 2,958 / 0）
+SELECT count(*) FILTER (WHERE m.group_code IS NOT NULL) AS matched,
+       count(*) FILTER (WHERE m.group_code IS NULL)     AS unmatched
+FROM public.admission_scores a
+LEFT JOIN public.admission_group_map m
+       ON m.year = a.year AND m.group_code = a.group_code
+WHERE a.year = 2026;
+```
+
+
+### 3.5 `agm_reader` 在基表 RLS 下能否读行
+
+**现状行为证据（2026-12-17 只读探测）**：anon 直接 GET `admission_scores` 返回 **10,911 行 = 全表行数**，说明当前 anon 未被 RLS 限制（RLS 关闭，或存在宽松策略）。但这**不能证明** definer 视图在 RLS 开启后仍可读——definer 视图以 `agm_reader` 身份访问基表，RLS 判定的是 `agm_reader` 而不是调用者。
+
+| `relrowsecurity` | `agm_reader` 有 SELECT 策略 | 视图查询结果 |
+| --- | --- | --- |
+| false | 不需要 | 可读（当前最可能） |
+| true | 否 | **0 行，静默空**（最危险） |
+| true | 是 | 可读 |
+| true + `relforcerowsecurity` | owner 身份也受限 | 必须有策略，靠 owner 无效 |
+
+**只读检查 SQL（SQL Editor 执行，不改任何对象）**
+
+```sql
+-- 1) RLS 开关、owner、是否 FORCE
+SELECT c.relname,
+       c.relrowsecurity      AS rls_enabled,
+       c.relforcerowsecurity AS force_rls,
+       pg_get_userbyid(c.relowner) AS table_owner
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relname IN ('admission_scores', 'admission_group_map', 'major_scores');
+
+-- 2) 现有策略（roles 为空数组表示 PUBLIC）
+SELECT tablename, policyname, roles, cmd, qual, with_check
+FROM pg_policies
+WHERE schemaname = 'public'
+  AND tablename IN ('admission_scores', 'admission_group_map', 'major_scores');
+
+-- 3) 角色属性（agm_reader 尚未创建时返回 0 行，属正常）
+SELECT rolname, rolsuper, rolbypassrls, rolcanlogin
+FROM pg_roles
+WHERE rolname IN ('anon', 'authenticated', 'service_role', 'agm_reader');
+```
+
+**结论：加策略，不改 owner。**
+
+1. **不改 owner**：表 owner 天然具备 `ALTER/DROP/TRUNCATE` 等权限，无法只给只读，违背最小权限；且启用 `FORCE ROW LEVEL SECURITY` 后 owner 同样受策略约束，靠 owner 不是稳定解法。
+2. **加显式 SELECT 策略**：策略与 RLS 开关解耦——RLS 关闭时不生效但无害，将来开启 RLS 不会退化为 0 行。
+3. 需要两条策略（`admission_scores`、`admission_group_map`），随迁移执行，**本次不执行**：
+
+```sql
+-- 草案，评审后落地
+CREATE POLICY uid_reader_select ON public.admission_scores
+  FOR SELECT TO agm_reader USING (true);
+CREATE POLICY uid_reader_select ON public.admission_group_map
+  FOR SELECT TO agm_reader USING (true);
+```
+
+4. **验收必须换身份验证**，不能只用 SQL Editor 的 postgres 身份（会绕过 RLS）：
+
+```sql
+BEGIN;
+SET LOCAL ROLE agm_reader;
+SELECT count(*) FROM public.v_admission_scores_with_uid;                    -- 期望 10,911
+SELECT count(*) FROM public.v_admission_scores_with_uid WHERE year = 2026;  -- 期望 2,958
+ROLLBACK;
+```
+
+5. 若检查发现 `relrowsecurity = false`：视图当前可读，但仍按上述加策略作防御，并把“以 `agm_reader` 计数 = 10,911”列为上线门禁（§4.2 第 18 项）。
+
 ---
 
 ## 4. 回填、校验、回滚、验收
@@ -161,6 +277,9 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 | 14 | anon 读两个视图 | 200 |
 | 15 | `EXPLAIN` 视图 + `year=2026` | 扫描行数 ≈ 2,958，不得全表 10,911 |
 | 16 | `admission_scores.group_uid` 列 | 0（仍不存在） |
+| 17 | 2026 `group_code` 精确匹配映射表 | matched 2,958 / unmatched 0 |
+| 18 | **以 `agm_reader` 身份**读主视图 | 10,911（2026 = 2,958），不得为 0 |
+| 19 | 视图 `group_uid` 空值分布 | 仅 `HL####` 537 行为 null，其余非 null |
 
 > 1,359 与 491：校验 6/7 用 1,359 口径（映射表全量）；491 仅出现在“legacy 静态集回退”说明中，不设校验门槛。
 
