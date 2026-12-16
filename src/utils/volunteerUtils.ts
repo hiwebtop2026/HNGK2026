@@ -69,6 +69,8 @@ export interface VolunteerResult {
    * - school：含校区校名查不到时回退母体校名命中的「校级数据」（不区分校区）
    */
   majorDataScope?: 'campus' | 'school';
+  /** 回退命中时实际使用的母体校名（用于「按 XX 校级数据」标注） */
+  majorDataParentName?: string;
   rankDiff: number | null;
   rankPercentage: number | null;
   candidateRank: number | null;
@@ -1284,17 +1286,22 @@ export async function filterSchoolsAsync(
       const schoolName = extractSchoolName(result.name);
       let allMajors = await majorScoreService.getBySchoolAndProvince(schoolName, province);
       let majorDataScope: 'campus' | 'school' = 'campus';
+      let majorDataParentName: string | undefined;
 
       // major_scores 只有母体校名粒度（如「电子科技大学」），而 2026 投档表把校区
       // 写进了校名（如「电子科技大学(沙河校区)」）。含校区校名查 0 行时回退母体
-      // 校名再查一次，命中后按「校级数据」展示；母体校名也 0 行则保持原有空态。
+      // 校名再查一次；母体校名也 0 行则保持原有空态。
+      // 回退必须严格同名：母体名在库里有多个不同校名（如「中国地质大学」同时存在
+      // 北京/武汉两校）时直接放弃回退，避免把异地校区专业混挂到当前院校。
       if (allMajors.length === 0) {
         const parentSchoolName = toParentSchoolName(schoolName);
         if (parentSchoolName !== schoolName) {
-          const parentMajors = await majorScoreService.getBySchoolAndProvince(parentSchoolName, province);
-          if (parentMajors.length > 0) {
-            allMajors = parentMajors;
+          const { rows, distinctSchoolNames } =
+            await majorScoreService.getStrictSameSchoolMajors(parentSchoolName, province);
+          if (rows.length > 0 && distinctSchoolNames.length <= 1) {
+            allMajors = rows;
             majorDataScope = 'school';
+            majorDataParentName = parentSchoolName;
           }
         }
       }
@@ -1384,6 +1391,7 @@ export async function filterSchoolsAsync(
       result.matchedMajors = limitedMajors;
       // 只有真正展示出来时才标注口径，避免空态下出现「校级数据」误导
       result.majorDataScope = limitedMajors.length > 0 ? majorDataScope : 'campus';
+      result.majorDataParentName = limitedMajors.length > 0 ? majorDataParentName : undefined;
       // 专业分差与专业推荐同源，均基于该专业组真实的专业分数
       const majorScores = limitedMajors
         .map(m => m.min_score)

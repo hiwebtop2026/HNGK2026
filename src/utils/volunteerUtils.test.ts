@@ -20,6 +20,7 @@ vi.mock('../services/majorScoreService', () => ({
   majorScoreService: {
     getByProvince: vi.fn(async () => []),
     getBySchoolAndProvince: vi.fn(async () => []),
+    getStrictSameSchoolMajors: vi.fn(async () => ({ rows: [], distinctSchoolNames: [] })),
   },
 }));
 

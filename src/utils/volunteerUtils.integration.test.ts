@@ -294,7 +294,7 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
   const runFilter = (schools: SchoolScore[]) =>
     filterSchoolsAsync(schools, 600, 10, 0, 1, [], [], [], [], '稳妥', [], [], [], '海南');
 
-  it('含校区校名查 0 行时回退母体校名命中，并标注校级数据', async () => {
+  it('含校区校名查 0 行时回退母体校名命中，并标注母体校名', async () => {
     h.tables.major_scores = [
       majorRow('电子科技大学', '计算机科学与技术', '(01)', 610),
       majorRow('电子科技大学', '软件工程', '(01)', 605),
@@ -304,6 +304,7 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
 
     expect(results).toHaveLength(1);
     expect(results[0].majorDataScope).toBe('school');
+    expect(results[0].majorDataParentName).toBe('电子科技大学');
     expect(results[0].matchedMajors.length).toBeGreaterThan(0);
     expect(results[0].matchedMajors.every(m => m.school_name === '电子科技大学')).toBe(true);
     // 先查含校区校名，0 行后再查母体校名
@@ -320,6 +321,7 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
 
     expect(results[0].matchedMajors).toEqual([]);
     expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].majorDataParentName).toBeUndefined();
     expect(results[0].warnings.some(w => w.includes('该院校暂无分专业录取数据'))).toBe(true);
     expect(majorQueryNames()).toEqual([
       'ilike:school_name=%电子科技大学(沙河校区)%',
@@ -336,6 +338,7 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
     const results = await runFilter([schoolGroup('电子科技大学(01)', 'e0', [610, 608, 606])]);
 
     expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].majorDataParentName).toBeUndefined();
     expect(results[0].matchedMajors.length).toBeGreaterThan(0);
     expect(majorQueryNames()).toEqual(['ilike:school_name=%电子科技大学%']);
   });
@@ -346,6 +349,7 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
     const results = await runFilter([schoolGroup('北京师范大学（珠海校区）(01)', 'b1', [600, 598, 596])]);
 
     expect(results[0].majorDataScope).toBe('school');
+    expect(results[0].majorDataParentName).toBe('北京师范大学');
     expect(results[0].matchedMajors.map(m => m.school_name)).toEqual(['北京师范大学']);
     expect(majorQueryNames()).toEqual([
       'ilike:school_name=%北京师范大学（珠海校区）%',
@@ -353,7 +357,7 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
     ]);
   });
 
-  it('回退结果仍按同名收敛，不把医学部数据挂到母体校名下（保留 #30 行为）', async () => {
+  it('母体名命中多个不同校名（如医学院）时放弃回退，不混校（#30 同名收敛保持独立）', async () => {
     h.tables.major_scores = [
       majorRow('电子科技大学', '计算机科学与技术', '(01)', 610),
       majorRow('电子科技大学医学院', '临床医学', '(01)', 660),
@@ -361,9 +365,78 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
 
     const results = await runFilter(campusSchools());
 
-    expect(results[0].majorDataScope).toBe('school');
-    expect(results[0].matchedMajors.length).toBeGreaterThan(0);
-    expect(results[0].matchedMajors.every(m => m.school_name === '电子科技大学')).toBe(true);
+    // 母体名歧义时不回退，宁可走原有空态，也不把另一个办学实体的专业挂上来
+    expect(results[0].matchedMajors).toEqual([]);
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].warnings.some(w => w.includes('该院校暂无分专业录取数据'))).toBe(true);
+  });
+
+  it('母体名只命中其他校区名时严格同名不命中，保持空态（不复用宽松收敛）', async () => {
+    // 首查「沙河校区」0 行；母体名 ilike 只命中另一个校区名。
+    // 旧实现用 pickSameSchoolRows：无精确同名时会原样返回 ilike 命中，
+    // 会把别家校区的数据挂到当前院校下。严格查询必须返回空。
+    h.tables.major_scores = [
+      majorRow('电子科技大学(清水河校区)', '计算机科学与技术', '(01)', 610),
+      majorRow('电子科技大学(清水河校区)', '软件工程', '(01)', 605),
+    ];
+
+    const results = await runFilter(campusSchools());
+
+    expect(results[0].matchedMajors).toEqual([]);
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].warnings.some(w => w.includes('该院校暂无分专业录取数据'))).toBe(true);
+  });
+
+  it('母体歧义（中国地质大学 北京/武汉 并存）时放弃回退，不混校', async () => {
+    // 真实反例：中国地质大学（北京）首查 0 行，母体名 ilike 命中北京+武汉两校
+    h.tables.major_scores = [
+      majorRow('中国地质大学(北京)', '地质学', '(03)', 610),
+      majorRow('中国地质大学(武汉)', '地质学', '(02)', 600),
+      majorRow('中国地质大学(武汉)', '资源勘查工程', '(02)', 598),
+    ];
+
+    const results = await runFilter([schoolGroup('中国地质大学（北京）(03)', 'g1', [610, 608, 606])]);
+
+    expect(results[0].matchedMajors).toEqual([]);
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].majorDataParentName).toBeUndefined();
+    // 回退查询确实发出过，但结果被歧义保护拦下
+    expect(majorQueryNames()).toEqual([
+      'ilike:school_name=%中国地质大学（北京）%',
+      'ilike:school_name=%中国地质大学%',
+    ]);
+  });
+
+  it('母体歧义（中国矿业大学 北京/本部 并存）时放弃回退，不混校', async () => {
+    h.tables.major_scores = [
+      majorRow('中国矿业大学(北京)', '采矿工程', '(02)', 600),
+      majorRow('中国矿业大学', '采矿工程', '(01)', 590),
+    ];
+
+    const results = await runFilter([schoolGroup('中国矿业大学（北京）(02)', 'm1', [600, 598, 596])]);
+
+    expect(results[0].matchedMajors).toEqual([]);
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(majorQueryNames()).toEqual([
+      'ilike:school_name=%中国矿业大学（北京）%',
+      'ilike:school_name=%中国矿业大学%',
+    ]);
+  });
+
+  it.each([
+    ['北京大学医学部(01)', '北京大学医学部', '北京大学', [605, 603, 601]],
+    ['东北大学秦皇岛分校(01)', '东北大学秦皇岛分校', '东北大学', [595, 593, 591]],
+  ])('无括号后缀的 %s 不回退母体校名，保持空态', async (groupName, ownName, parentName, scores) => {
+    // 这类「医学部/分校」没有括号后缀，toParentSchoolName 应原样返回，
+    // 不能把母体校（北京大学/东北大学）的专业挂上来。
+    h.tables.major_scores = [majorRow(parentName, '临床医学', '(01)', 640)];
+
+    const results = await runFilter([schoolGroup(groupName, 'x1', scores as [number, number, number])]);
+
+    expect(results[0].matchedMajors).toEqual([]);
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].majorDataParentName).toBeUndefined();
+    expect(majorQueryNames()).toEqual([`ilike:school_name=%${ownName}%`]);
   });
 
   it('回退不改变 refScore 聚合（有/无专业数据结果一致）', async () => {

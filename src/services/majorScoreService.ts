@@ -44,6 +44,18 @@ function pickSameSchoolRows(rows: MajorScore[], schoolName: string): MajorScore[
   return exact.length > 0 ? exact : rows;
 }
 
+/**
+ * 严格同名查询结果。
+ * - rows：归一化后与查询校名**完全一致**的记录；没有同名记录时返回空数组，
+ *   不像 pickSameSchoolRows 那样退化为「原样返回全部 ilike 命中」。
+ * - distinctSchoolNames：本次 ilike 命中的不同院校名（归一化去重），
+ *   供调用方判断母体校名是否歧义（如「中国地质大学」同时命中北京/武汉两校）。
+ */
+export interface StrictSameSchoolResult {
+  rows: MajorScore[];
+  distinctSchoolNames: string[];
+}
+
 export interface SchoolMajorStats {
   school_name: string;
   total_majors: number;
@@ -110,6 +122,56 @@ export const majorScoreService = {
 
       return pickSameSchoolRows(data || [], schoolName);
     }, sanitizeSearchInput(schoolName), province);
+  },
+
+  /**
+   * 严格同名查询（校区回退专用）：ilike 命中后只保留归一化后与校名完全一致的记录，
+   * 没有同名记录时返回空数组。与 getBySchoolAndProvince 的宽松收敛
+   * （pickSameSchoolRows：无同名时原样返回全部 ilike 命中）不同，避免回退到母体校名后
+   * 把「中国地质大学(北京)」「中国地质大学(武汉)」这类异地校区的专业混在一起。
+   * 同时返回本次命中的不同院校名，供调用方做母体歧义判断。
+   */
+  async getStrictSameSchoolMajors(schoolName: string, province: string): Promise<StrictSameSchoolResult> {
+    const result = await cacheService.get<StrictSameSchoolResult>(
+      'getStrictSameSchoolMajors',
+      async () => {
+        if (!supabase) return { rows: [], distinctSchoolNames: [] };
+
+        const { data, error } = await supabase
+          .from('major_scores')
+          .select('*')
+          .ilike('school_name', buildSafeLikePattern(schoolName))
+          .eq('province', province)
+          .order('year', { ascending: false })
+          .order('min_score', { ascending: false })
+          .limit(1000);
+
+        if (error) {
+          if (import.meta.env.DEV) console.error(`获取${province}学校专业分数线失败:`, error);
+          return { rows: [], distinctSchoolNames: [] };
+        }
+
+        const allRows = data || [];
+        const target = normalizeSchoolName(schoolName);
+        const distinctSchoolNames = Array.from(
+          new Set(allRows.map(row => normalizeSchoolName(row.school_name || '')).filter(Boolean))
+        );
+        const rows = target
+          ? allRows.filter(row => normalizeSchoolName(row.school_name || '') === target)
+          : [];
+
+        return { rows, distinctSchoolNames };
+      },
+      sanitizeSearchInput(schoolName),
+      province
+    );
+
+    // 空结果不写缓存：与数组查询保持一致，数据刚导入后重试能拿到新数据
+    if (result.rows.length === 0) {
+      cacheService.invalidate('getStrictSameSchoolMajors', sanitizeSearchInput(schoolName), province);
+    }
+
+    return result;
   },
 
   async getByProvince(province: string): Promise<MajorScore[]> {
@@ -356,6 +418,7 @@ export const majorScoreService = {
   clearCache(): void {
     cacheService.clearByPrefix('getBySchool');
     cacheService.clearByPrefix('getBySchoolAndProvince');
+    cacheService.clearByPrefix('getStrictSameSchoolMajors');
     cacheService.clearByPrefix('getBySchoolAndYear');
     cacheService.clearByPrefix('getByScoreRange');
     cacheService.clearByPrefix('getByScoreRangeAndYear');
