@@ -1,10 +1,5 @@
 import { Component, type ReactNode, type ErrorInfo } from 'react';
-import {
-  chunkReloadRuntime,
-  clearChunkReloadMarker,
-  isChunkLoadError,
-  reloadOnceForChunkLoadError,
-} from '../utils/chunkReload';
+import { chunkReloadRuntime, isChunkLoadError, reloadOnceForChunkLoadError } from '../utils/chunkReload';
 
 interface Props {
   children: ReactNode;
@@ -13,22 +8,25 @@ interface Props {
 interface State {
   hasError: boolean;
   error: Error | null;
+  /** 已触发自动重载，正在等新页面加载（白屏期给最小反馈） */
+  chunkReloading: boolean;
 }
 
 /**
  * 错误边界：捕获子组件渲染异常，展示友好错误页，避免整页白屏。
  *
- * 发版窗口期特例：动态导入的 chunk 已被新产物替换（404）时，
- * 自动 reload 一次拿新产物；重载仍失败（10s 内第二次）则提示用户手动刷新。
+ * 发版窗口期特例（R1.1）：动态导入的 chunk 已被新产物替换（404）时，
+ * 每会话最多自动重载一次；第二次失败只展示「页面已更新，请刷新」，
+ * 不再 reload（避免循环白屏），由用户手动刷新。
  */
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, chunkReloading: false };
   }
 
   static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error };
+    return { hasError: true, error, chunkReloading: false };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
@@ -36,21 +34,21 @@ export class ErrorBoundary extends Component<Props, State> {
       console.error('[ErrorBoundary] 捕获渲染异常:', error, errorInfo);
     }
     if (!isChunkLoadError(error)) return;
-    // 首次：自动重载拿新产物；被 TTL 拦截（10s 内重载过）或存储不可用时不再重载，
-    // 由下面的「页面已更新，请刷新」兜底页交给用户手动刷新。
-    reloadOnceForChunkLoadError();
+    // 每会话最多一次：reloaded 时重载已触发，blocked/unavailable 落到手动页
+    if (reloadOnceForChunkLoadError() === 'reloaded') {
+      this.setState({ chunkReloading: true });
+    }
   }
 
   handleReset = () => {
-    this.setState({ hasError: false, error: null });
+    this.setState({ hasError: false, error: null, chunkReloading: false });
     // 跳转回首页
     window.location.hash = '#/';
   };
 
+  /** 手动刷新：不再经过自动重载逻辑，用户自己决定重试 */
   handleReload = () => {
-    // 用户主动刷新：清掉防循环标记，避免把用户挡在外面
-    clearChunkReloadMarker();
-    chunkReloadRuntime.reload();
+    chunkReloadRuntime.replace();
   };
 
   render(): ReactNode {
@@ -58,8 +56,17 @@ export class ErrorBoundary extends Component<Props, State> {
       return this.props.children;
     }
 
-    // 发版窗口期：资源已更新，引导刷新即可，不当作业务异常
+    // 发版窗口期：资源已更新，不当作业务异常
     if (isChunkLoadError(this.state.error)) {
+      if (this.state.chunkReloading) {
+        return (
+          <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 gap-3">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-500" />
+            <p className="text-sm text-gray-500">正在加载新版本…</p>
+          </div>
+        );
+      }
+
       return (
         <div className="min-h-screen flex items-center justify-center p-6 bg-gray-50">
           <div className="glass rounded-2xl p-8 max-w-md w-full shadow-lg text-center">

@@ -1,18 +1,20 @@
 /**
- * 发版窗口期的动态导入（chunk）加载失败兜底。
+ * 发版窗口期的 chunk 加载失败兜底（R1.1）。
  *
- * 场景：部署新产物后仍停留在旧页面的用户点「一键生成」，
- * 旧 `ResultPage-*.js` 已被新版本替换 → 请求 404 →
- * `TypeError: Failed to fetch dynamically imported module`，整页落进错误边界。
+ * 场景：部署新产物后仍停留在旧页面的用户点「一键生成」，旧 `ResultPage-*.js` 已 404 →
+ * `TypeError: Failed to fetch dynamically imported module`。
  *
- * 处理：检测到这类错误时自动 reload 一次以获取新产物；
- * 用 sessionStorage 记录时间戳 + 10s TTL 防循环，第二次仍失败则交给
- * ErrorBoundary 显示「页面已更新，请刷新」。
+ * 规则（架构师定稿）：
+ * - `sessionStorage` **布尔标记**，每会话最多自动重载一次；标记在 reload **之前**写入，
+ *   加载成功后**不清除**，因此无论隔 15s / 25s / 60s 还是更久，都不允许第二次自动重载；
+ * - 第二次失败只展示「页面已更新，请刷新」+ 刷新按钮，由用户手动刷新；
+ * - `sessionStorage` 不可用（隐私模式）→ 不自动重载，直接给手动页；
+ * - preloadError 监听与 ErrorBoundary 共用本模块的 `isChunkLoadError` / 重载逻辑，不另写一套。
  */
 
-export const CHUNK_RELOAD_STORAGE_KEY = 'hngk_chunk_reload_at';
-/** 两次自动重载的最小间隔：窗口内视为同一次故障，不再 reload */
-export const CHUNK_RELOAD_TTL_MS = 10_000;
+export const CHUNK_RELOAD_STORAGE_KEY = 'hngk_chunk_reload_done';
+/** 重载时附加的时间戳参数名（绕开 index.html 缓存），加载成功后由 clearReloadQueryParam 清掉 */
+export const RELOAD_QUERY_PARAM = '__r';
 
 // 各浏览器对「动态 import 的 chunk 取不到」的文案不同，按关键字匹配
 const CHUNK_ERROR_PATTERNS = [
@@ -27,11 +29,17 @@ const CHUNK_ERROR_PATTERNS = [
 export type ChunkReloadResult = 'reloaded' | 'blocked' | 'unavailable';
 
 /**
- * 真正执行重载的入口。抽成可替换对象，便于测试：
- * jsdom 里 `window.location.reload` 不可安全 stub，替换这里即可，生产默认行为不变。
+ * 真正的页面替换入口。抽成可替换对象，便于测试：
+ * jsdom 里 `window.location.replace` 不可安全 stub，替换这里即可，生产行为不变。
  */
-export const chunkReloadRuntime: { reload: () => void } = {
-  reload: () => window.location.reload(),
+export const chunkReloadRuntime: { replace: (url?: string) => void } = {
+  replace: (url?: string) => {
+    if (url) {
+      window.location.replace(url);
+      return;
+    }
+    window.location.reload();
+  },
 };
 
 /** 是否为「chunk / 动态导入加载失败」，而不是普通业务异常 */
@@ -60,60 +68,98 @@ function getSessionStorage(): Storage | null {
   }
 }
 
-/** 读取上一次自动重载的时间；已过期或非法值顺手清理并返回 null */
-export function readChunkReloadAt(now: number = Date.now()): number | null {
+/** 本会话是否已经自动重载过 */
+export function hasAutoReloaded(): boolean {
   const storage = getSessionStorage();
-  if (!storage) return null;
-  const raw = storage.getItem(CHUNK_RELOAD_STORAGE_KEY);
-  if (raw === null) return null;
-  const at = Number(raw);
-  const stale = !Number.isFinite(at) || at <= 0 || now - at >= CHUNK_RELOAD_TTL_MS || now - at < 0;
-  if (stale) {
-    storage.removeItem(CHUNK_RELOAD_STORAGE_KEY);
-    return null;
-  }
-  return at;
+  return storage?.getItem(CHUNK_RELOAD_STORAGE_KEY) === '1';
 }
 
-/** 手动清理标记（用户点击「刷新页面」时调用，避免把用户自己挡在外面） */
-export function clearChunkReloadMarker(): void {
-  getSessionStorage()?.removeItem(CHUNK_RELOAD_STORAGE_KEY);
+/** 带时间戳参数的重载 URL：`?__r=<ts>` 放在 hash 之前，路由不变 */
+export function buildReloadUrl(href: string, stamp: number = Date.now()): string {
+  try {
+    const url = new URL(href);
+    url.searchParams.set(RELOAD_QUERY_PARAM, String(stamp));
+    return url.toString();
+  } catch {
+    const [base, hash] = href.split('#');
+    const sep = base.includes('?') ? '&' : '?';
+    return `${base}${sep}${RELOAD_QUERY_PARAM}=${stamp}${hash === undefined ? '' : `#${hash}`}`;
+  }
+}
+
+/** 加载成功后清掉 `?__r=`，避免地址栏残留与分享带参数 */
+export function clearReloadQueryParam(
+  options: { href?: string; replaceState?: (url: string) => void } = {}
+): void {
+  try {
+    const url = new URL(options.href ?? window.location.href);
+    if (!url.searchParams.has(RELOAD_QUERY_PARAM)) return;
+    url.searchParams.delete(RELOAD_QUERY_PARAM);
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const replaceState =
+      options.replaceState ??
+      ((target: string) => {
+        if (typeof window.history?.replaceState === 'function') {
+          window.history.replaceState(null, '', target);
+        }
+      });
+    replaceState(next);
+  } catch {
+    // URL 解析失败时忽略，不影响主流程
+  }
 }
 
 /**
- * 尝试自动重载一次。
- * - `reloaded`：已写入标记并触发 reload，调用方不要再做别的
- * - `blocked`：TTL 内已经重载过，本次不再 reload（防循环）
- * - `unavailable`：sessionStorage 不可用，写不了标记 → 不 reload（否则可能无限循环）
+ * 尝试自动重载一次（每会话最多一次）。
+ * - `reloaded`：已写入标记并触发重载，调用方不要再做别的
+ * - `blocked`：本会话已经重载过，不再重载（防循环）
+ * - `unavailable`：sessionStorage 不可用，写不了标记 → 不重载（否则会无限循环）
  */
 export function reloadOnceForChunkLoadError(
-  options: { now?: number; reload?: () => void } = {}
+  options: { replace?: (url?: string) => void } = {}
 ): ChunkReloadResult {
-  const now = options.now ?? Date.now();
-  const reload = options.reload ?? chunkReloadRuntime.reload;
+  const replace = options.replace ?? chunkReloadRuntime.replace;
   const storage = getSessionStorage();
   if (!storage) return 'unavailable';
-  if (readChunkReloadAt(now) !== null) return 'blocked';
+  if (storage.getItem(CHUNK_RELOAD_STORAGE_KEY) === '1') return 'blocked';
   try {
-    storage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(now));
+    // 先写标记再重载：即使重载过程中再次失败，也不会出现第二次自动重载
+    storage.setItem(CHUNK_RELOAD_STORAGE_KEY, '1');
   } catch {
     return 'unavailable';
   }
-  reload();
+  replace(buildReloadUrl(window.location.href));
   return 'reloaded';
 }
 
 /**
+ * 取具名导出，模块为空（如 preload 被拦截后 import 解析为 undefined）时
+ * 转成**可识别的 chunk 错误**，避免抛出
+ * `TypeError: Cannot read properties of undefined (reading 'ResultPage')` 把 chunk 识别绕掉。
+ */
+export function requireModuleExport<T>(
+  mod: Record<string, unknown> | undefined,
+  exportName: string
+): T {
+  const component = mod?.[exportName];
+  if (!component) {
+    throw new TypeError(`Failed to fetch dynamically imported module: ${exportName}`);
+  }
+  return component as T;
+}
+
+/**
  * 安装 Vite preload 失败监听（`main.tsx` 启动时调用）。
- * 返回卸载函数，便于测试复用。
+ * - 允许重载：`preventDefault()` + 写标记 + 重载；
+ * - 不允许重载（已重载过 / 存储不可用）：**不** preventDefault，让 Vite 抛原始错误，
+ *   由 ErrorBoundary 走「页面已更新，请刷新」手动页。
  */
 export function installChunkReloadGuard(
   target: Window = window,
-  reload?: () => void
+  replace?: (url?: string) => void
 ): () => void {
   const handler = (event: Event): void => {
-    if (reloadOnceForChunkLoadError(reload ? { reload } : {}) === 'reloaded') {
-      // 已接管：阻止 Vite 默认抛错，避免整页直接进错误边界
+    if (reloadOnceForChunkLoadError(replace ? { replace } : {}) === 'reloaded') {
       event.preventDefault();
     }
   };
