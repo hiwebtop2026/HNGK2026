@@ -357,18 +357,22 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
     ]);
   });
 
-  it('母体名命中多个不同校名（如医学院）时放弃回退，不混校（#30 同名收敛保持独立）', async () => {
+  it('非括号附属实体（电子科技大学医学院）不影响回退，且结果只含母体同名行', async () => {
+    // 医学院是独立办学实体但不是「括号校区变体」，strict 同名已把它排除；
+    // 因此电子科技大学(沙河校区) 仍可回退到母体校级数据，且不混入医学院。
     h.tables.major_scores = [
       majorRow('电子科技大学', '计算机科学与技术', '(01)', 610),
+      majorRow('电子科技大学', '软件工程', '(01)', 605),
       majorRow('电子科技大学医学院', '临床医学', '(01)', 660),
     ];
 
     const results = await runFilter(campusSchools());
 
-    // 母体名歧义时不回退，宁可走原有空态，也不把另一个办学实体的专业挂上来
-    expect(results[0].matchedMajors).toEqual([]);
-    expect(results[0].majorDataScope).toBe('campus');
-    expect(results[0].warnings.some(w => w.includes('该院校暂无分专业录取数据'))).toBe(true);
+    expect(results[0].majorDataScope).toBe('school');
+    expect(results[0].majorDataParentName).toBe('电子科技大学');
+    expect(results[0].matchedMajors.length).toBeGreaterThan(0);
+    expect(results[0].matchedMajors.every(m => m.school_name === '电子科技大学')).toBe(true);
+    expect(results[0].matchedMajors.map(m => m.major_name)).not.toContain('临床医学');
   });
 
   it('母体名只命中其他校区名时严格同名不命中，保持空态（不复用宽松收敛）', async () => {
@@ -407,6 +411,20 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
     ]);
   });
 
+  it('母体名下存在括号校区变体时放弃回退（非黑名单院校）', async () => {
+    // 「母体名 + 括号校区后缀」说明库里按校区拆了多条，回退会把其他校区混进来
+    h.tables.major_scores = [
+      majorRow('北京师范大学(珠海校区)', '教育学', '(01)', 600),
+      majorRow('北京师范大学(北京校区)', '教育学', '(01)', 610),
+    ];
+
+    const results = await runFilter([schoolGroup('北京师范大学（珠海校区）(01)', 'b1', [600, 598, 596])]);
+
+    expect(results[0].matchedMajors).toEqual([]);
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].majorDataParentName).toBeUndefined();
+  });
+
   it('母体歧义（中国矿业大学 北京/本部 并存）时放弃回退，不混校', async () => {
     h.tables.major_scores = [
       majorRow('中国矿业大学(北京)', '采矿工程', '(02)', 600),
@@ -421,6 +439,19 @@ describe('R1a 校区校名回退母体校名（校级数据）', () => {
       'ilike:school_name=%中国矿业大学（北京）%',
       'ilike:school_name=%中国矿业大学%',
     ]);
+  });
+
+  it('异地校黑名单优先：中国矿业大学(北京) 即使库里只有母体同名行也放弃回退', async () => {
+    // 库里只存了「中国矿业大学」，strict 同名能命中，但它与北京校是两所招生实体，
+    // 黑名单规则必须优先拦截，避免把本部专业当成北京校区数据展示。
+    h.tables.major_scores = [majorRow('中国矿业大学', '采矿工程', '(01)', 590)];
+
+    const results = await runFilter([schoolGroup('中国矿业大学（北京）(02)', 'm1', [600, 598, 596])]);
+
+    expect(results[0].matchedMajors).toEqual([]);
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].majorDataParentName).toBeUndefined();
+    expect(results[0].warnings.some(w => w.includes('该院校暂无分专业录取数据'))).toBe(true);
   });
 
   it.each([

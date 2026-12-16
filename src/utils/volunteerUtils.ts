@@ -1176,6 +1176,29 @@ export function toParentSchoolName(schoolName: string): string {
   return stripped || schoolName.trim();
 }
 
+/**
+ * 母体校名在库里对应多所异地办学实体（北京/武汉/徐州…），
+ * 回退到母体名会把两校专业混在一起，因此一律放弃回退。
+ */
+const AMBIGUOUS_PARENT_SCHOOL_NAMES = new Set([
+  '中国地质大学',
+  '中国石油大学',
+  '中国矿业大学',
+  '华北电力大学',
+]);
+
+/**
+ * 是否存在「母体名 + 括号校区后缀」的变体，如 `中国地质大学(北京)` / `中国地质大学(武汉)`。
+ * 非括号附属实体（如 `电子科技大学医学院`）不算歧义：strict 同名查询本就会把它们排除，
+ * 不会混校，因此不影响回退。
+ */
+function hasCampusVariant(distinctSchoolNames: string[], parentSchoolName: string): boolean {
+  return distinctSchoolNames.some(name => {
+    if (name === parentSchoolName || !name.startsWith(parentSchoolName)) return false;
+    return /^[（(][^（）()]*[）)]$/.test(name.slice(parentSchoolName.length));
+  });
+}
+
 function getMajorAdmissionProbability(majorScore: number, baseScore: number, province: string = '海南'): number {
   const diff = baseScore - majorScore;
   const isHighScoreSystem = ['海南'].includes(province);
@@ -1291,14 +1314,19 @@ export async function filterSchoolsAsync(
       // major_scores 只有母体校名粒度（如「电子科技大学」），而 2026 投档表把校区
       // 写进了校名（如「电子科技大学(沙河校区)」）。含校区校名查 0 行时回退母体
       // 校名再查一次；母体校名也 0 行则保持原有空态。
-      // 回退必须严格同名：母体名在库里有多个不同校名（如「中国地质大学」同时存在
-      // 北京/武汉两校）时直接放弃回退，避免把异地校区专业混挂到当前院校。
+      // 回退必须严格同名，且只在母体名无歧义时进行：
+      // ① 母体名属异地校黑名单（中国地质大学/中国石油大学/中国矿业大学/华北电力大学）；
+      // ② 母体名下存在括号校区变体（如 中国地质大学(北京)/(武汉)）。
+      // 非括号附属实体（如 电子科技大学医学院）不参与歧义判定，strict 同名会将其排除。
       if (allMajors.length === 0) {
         const parentSchoolName = toParentSchoolName(schoolName);
         if (parentSchoolName !== schoolName) {
           const { rows, distinctSchoolNames } =
             await majorScoreService.getStrictSameSchoolMajors(parentSchoolName, province);
-          if (rows.length > 0 && distinctSchoolNames.length <= 1) {
+          const ambiguous =
+            AMBIGUOUS_PARENT_SCHOOL_NAMES.has(parentSchoolName) ||
+            hasCampusVariant(distinctSchoolNames, parentSchoolName);
+          if (rows.length > 0 && !ambiguous) {
             allMajors = rows;
             majorDataScope = 'school';
             majorDataParentName = parentSchoolName;
