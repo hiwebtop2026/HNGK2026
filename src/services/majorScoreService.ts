@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { fetchAllPages } from '../lib/paginatedQuery';
 import { cacheService } from './cacheService';
 import { buildSafeLikePattern, sanitizeSearchInput } from '../utils/inputSanitizer';
 
@@ -100,43 +101,30 @@ export const majorScoreService = {
     return cacheService.get('getByProvince', async () => {
       if (!supabase) return [];
       
-      const allData: MajorScore[] = [];
-      let page = 0;
-      const pageSize = 500;
+      const { rows, error } = await fetchAllPages<MajorScore>({
+        pageSize: 500,
+        fetchPage: async (from, to) => {
+          const { data, error } = await supabase
+            .from('major_scores')
+            .select('*')
+            .eq('province', province)
+            .order('id')
+            .range(from, to);
+          
+          return { data, error };
+        },
+        onPage: (page, pageRows, total) => {
+          if (import.meta.env.DEV) console.log(`[DEBUG][majorScoreService] 获取${province}数据 - 页面${page + 1}: ${pageRows.length}条, 累计${total}条`);
+        },
+      });
       
-      while (true) {
-        const start = page * pageSize;
-        const end = (page + 1) * pageSize - 1;
-        
-        const { data, error } = await supabase
-          .from('major_scores')
-          .select('*')
-          .eq('province', province)
-          .order('id')
-          .range(start, end);
-        
-        if (error) {
-          if (import.meta.env.DEV) console.error(`获取${province}专业分数线失败:`, error);
-          break;
-        }
-        
-        if (!data || data.length === 0) {
-          break;
-        }
-        
-        allData.push(...data);
-        if (import.meta.env.DEV) console.log(`[DEBUG][majorScoreService] 获取${province}数据 - 页面${page + 1}: ${data.length}条, 累计${allData.length}条`);
-        
-        if (data.length < pageSize) {
-          break;
-        }
-        
-        page++;
+      if (error) {
+        if (import.meta.env.DEV) console.error(`获取${province}专业分数线失败:`, error);
       }
       
-      if (import.meta.env.DEV) console.log(`[DEBUG][majorScoreService] 获取${province}数据完成，总记录数: ${allData.length}`);
+      if (import.meta.env.DEV) console.log(`[DEBUG][majorScoreService] 获取${province}数据完成，总记录数: ${rows.length}`);
       
-      return allData;
+      return rows;
     }, province);
   },
 
@@ -165,32 +153,26 @@ export const majorScoreService = {
     return cacheService.get('getByScoreRange', async () => {
       if (!supabase) return [];
       
-      let offset = 0;
-      const limit = 1000;
-      const allData: MajorScore[] = [];
+      const { rows, error } = await fetchAllPages<MajorScore>({
+        pageSize: 1000,
+        fetchPage: async (from, to) => {
+          const { data, error } = await supabase
+            .from('major_scores')
+            .select('*')
+            .gte('min_score', minScore)
+            .lte('min_score', maxScore)
+            .order('min_score', { ascending: false })
+            .range(from, to);
+          
+          return { data, error };
+        },
+      });
       
-      while (true) {
-        const { data, error } = await supabase
-          .from('major_scores')
-          .select('*')
-          .gte('min_score', minScore)
-          .lte('min_score', maxScore)
-          .order('min_score', { ascending: false })
-          .range(offset, offset + limit - 1);
-        
-        if (error) {
-          if (import.meta.env.DEV) console.error('获取分数段专业分数线失败:', error);
-          break;
-        }
-        
-        if (!data || data.length === 0) break;
-        
-        allData.push(...data);
-        if (data.length < limit) break;
-        offset += limit;
+      if (error) {
+        if (import.meta.env.DEV) console.error('获取分数段专业分数线失败:', error);
       }
       
-      return allData;
+      return rows;
     }, minScore, maxScore);
   },
 
@@ -198,33 +180,27 @@ export const majorScoreService = {
     return cacheService.get('getByScoreRangeAndYear', async () => {
       if (!supabase) return [];
       
-      let offset = 0;
-      const limit = 1000;
-      const allData: MajorScore[] = [];
+      const { rows, error } = await fetchAllPages<MajorScore>({
+        pageSize: 1000,
+        fetchPage: async (from, to) => {
+          const { data, error } = await supabase
+            .from('major_scores')
+            .select('*')
+            .gte('min_score', minScore)
+            .lte('min_score', maxScore)
+            .eq('year', year)
+            .order('min_score', { ascending: false })
+            .range(from, to);
+          
+          return { data, error };
+        },
+      });
       
-      while (true) {
-        const { data, error } = await supabase
-          .from('major_scores')
-          .select('*')
-          .gte('min_score', minScore)
-          .lte('min_score', maxScore)
-          .eq('year', year)
-          .order('min_score', { ascending: false })
-          .range(offset, offset + limit - 1);
-        
-        if (error) {
-          if (import.meta.env.DEV) console.error('获取分数段专业分数线失败:', error);
-          break;
-        }
-        
-        if (!data || data.length === 0) break;
-        
-        allData.push(...data);
-        if (data.length < limit) break;
-        offset += limit;
+      if (error) {
+        if (import.meta.env.DEV) console.error('获取分数段专业分数线失败:', error);
       }
       
-      return allData;
+      return rows;
     }, minScore, maxScore, year);
   },
 

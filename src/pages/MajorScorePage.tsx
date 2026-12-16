@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { fetchAllPages } from '../lib/paginatedQuery';
 import { buildSafeLikePattern } from '../utils/inputSanitizer';
 
 interface MajorScore {
@@ -72,56 +73,40 @@ export function MajorScorePage() {
     
     try {
       // 分页拉取全部匹配记录，避免 Supabase 默认 1000 行上限导致数据截断
-      const allData: MajorScore[] = [];
-      let page = 0;
-      const pageSize = 500;
+      const { rows, error } = await fetchAllPages<MajorScore>({
+        pageSize: 500,
+        fetchPage: async (from, to) => {
+          let query = supabase.from('major_scores').select('*').range(from, to);
+          
+          if (schoolName) {
+            query = query.ilike('school_name', buildSafeLikePattern(schoolName));
+          }
+          if (selectedYear) {
+            query = query.eq('year', selectedYear);
+          }
+          if (selectedBatch) {
+            query = query.eq('batch', selectedBatch);
+          }
+          if (selectedSubject) {
+            query = query.ilike('subject_requirement', buildSafeLikePattern(selectedSubject));
+          }
+          if (selectedProvince) {
+            query = query.eq('province', selectedProvince);
+          }
+          
+          query = query.order('min_score', { ascending: false });
+          
+          return await query;
+        },
+      });
       
-      while (true) {
-        const start = page * pageSize;
-        const end = (page + 1) * pageSize - 1;
-        
-        let query = supabase.from('major_scores').select('*').range(start, end);
-        
-        if (schoolName) {
-          query = query.ilike('school_name', buildSafeLikePattern(schoolName));
-        }
-        if (selectedYear) {
-          query = query.eq('year', selectedYear);
-        }
-        if (selectedBatch) {
-          query = query.eq('batch', selectedBatch);
-        }
-        if (selectedSubject) {
-          query = query.ilike('subject_requirement', buildSafeLikePattern(selectedSubject));
-        }
-        if (selectedProvince) {
-          query = query.eq('province', selectedProvince);
-        }
-        
-        query = query.order('min_score', { ascending: false });
-        
-        const { data: result, error } = await query;
-        
-        if (error) {
-          console.error('查询失败:', error);
-          setData([]);
-          return;
-        }
-        
-        if (!result || result.length === 0) {
-          break;
-        }
-        
-        allData.push(...result);
-        
-        if (result.length < pageSize) {
-          break;
-        }
-        
-        page++;
+      if (error) {
+        console.error('查询失败:', error);
+        setData([]);
+        return;
       }
       
-      setData(allData);
+      setData(rows);
     } catch (error) {
       console.error('查询失败:', error);
       setData([]);
@@ -136,42 +121,28 @@ export function MajorScorePage() {
     
     try {
       // 分页拉取全部记录，避免 Supabase 默认 1000 行上限导致数据截断
-      const allData: MajorScore[] = [];
-      let page = 0;
-      const pageSize = 500;
+      const { rows, error } = await fetchAllPages<MajorScore>({
+        pageSize: 500,
+        fetchPage: async (from, to) => {
+          const { data, error } = await supabase
+            .from('major_scores')
+            .select('*')
+            .order('school_name')
+            .order('year', { ascending: false })
+            .order('min_score', { ascending: false })
+            .range(from, to);
+          
+          return { data, error };
+        },
+      });
       
-      while (true) {
-        const start = page * pageSize;
-        const end = (page + 1) * pageSize - 1;
-        
-        const { data: result, error } = await supabase
-          .from('major_scores')
-          .select('*')
-          .order('school_name')
-          .order('year', { ascending: false })
-          .order('min_score', { ascending: false })
-          .range(start, end);
-        
-        if (error) {
-          console.error('查询失败:', error);
-          setData([]);
-          return;
-        }
-        
-        if (!result || result.length === 0) {
-          break;
-        }
-        
-        allData.push(...result);
-        
-        if (result.length < pageSize) {
-          break;
-        }
-        
-        page++;
+      if (error) {
+        console.error('查询失败:', error);
+        setData([]);
+        return;
       }
       
-      setData(allData);
+      setData(rows);
     } catch (error) {
       console.error('查询失败:', error);
       setData([]);

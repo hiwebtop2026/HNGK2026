@@ -1,4 +1,5 @@
 import { supabase, TABLES } from '../lib/supabase';
+import { fetchAllPages } from '../lib/paginatedQuery';
 import { buildSafeLikePattern } from '../utils/inputSanitizer';
 
 export interface AdmissionScore {
@@ -55,124 +56,83 @@ export const admissionScoreService = {
     if (!supabase) return [];
     
     // 分页拉取，避免 limit(10000) 在数据量更大时截断
-    const allData: AdmissionScore[] = [];
-    let page = 0;
-    const pageSize = 500;
+    const { rows, error } = await fetchAllPages<AdmissionScore>({
+      pageSize: 500,
+      fetchPage: async (from, to) => {
+        const { data, error } = await supabase
+          .from(TABLES.ADMISSION_SCORES)
+          .select('*')
+          .eq('year', year)
+          .order('score', { ascending: false })
+          .range(from, to);
+        
+        return { data, error };
+      },
+    });
     
-    while (true) {
-      const start = page * pageSize;
-      const end = (page + 1) * pageSize - 1;
-      
-      const { data, error } = await supabase
-        .from(TABLES.ADMISSION_SCORES)
-        .select('*')
-        .eq('year', year)
-        .order('score', { ascending: false })
-        .range(start, end);
-      
-      if (error) {
-        if (import.meta.env.DEV) console.error('获取投档分数线失败:', error);
-        break;
-      }
-      
-      if (!data || data.length === 0) {
-        break;
-      }
-      
-      allData.push(...data);
-      
-      if (data.length < pageSize) {
-        break;
-      }
-      
-      page++;
+    if (error) {
+      if (import.meta.env.DEV) console.error('获取投档分数线失败:', error);
     }
     
-    return allData;
+    return rows;
   },
 
   async getByProvince(province: string): Promise<AdmissionScore[]> {
     if (!supabase) return [];
     
-    const allData: AdmissionScore[] = [];
-    let page = 0;
-    const pageSize = 500;
+    const { rows, error } = await fetchAllPages<AdmissionScore>({
+      pageSize: 500,
+      fetchPage: async (from, to) => {
+        const { data, error } = await supabase
+          .from(TABLES.ADMISSION_SCORES)
+          .select('*')
+          .eq('province', province)
+          .order('id')
+          .range(from, to);
+        
+        return { data, error };
+      },
+      onPage: (page, pageRows, total) => {
+        if (import.meta.env.DEV) console.log(`[DEBUG][admissionScoreService] 获取${province}数据 - 页面${page + 1}: ${pageRows.length}条, 累计${total}条`);
+      },
+    });
     
-    while (true) {
-      const start = page * pageSize;
-      const end = (page + 1) * pageSize - 1;
-      
-      const { data, error } = await supabase
-        .from(TABLES.ADMISSION_SCORES)
-        .select('*')
-        .eq('province', province)
-        .order('id')
-        .range(start, end);
-      
-      if (error) {
-        if (import.meta.env.DEV) console.error(`获取${province}投档分数线失败:`, error);
-        break;
-      }
-      
-      if (!data || data.length === 0) {
-        break;
-      }
-      
-      allData.push(...data);
-      if (import.meta.env.DEV) console.log(`[DEBUG][admissionScoreService] 获取${province}数据 - 页面${page + 1}: ${data.length}条, 累计${allData.length}条`);
-      
-      if (data.length < pageSize) {
-        break;
-      }
-      
-      page++;
+    if (error) {
+      if (import.meta.env.DEV) console.error(`获取${province}投档分数线失败:`, error);
     }
     
-    if (import.meta.env.DEV) console.log(`[DEBUG][admissionScoreService] 获取${province}投档分数线完成，总记录数: ${allData.length}`);
+    if (import.meta.env.DEV) console.log(`[DEBUG][admissionScoreService] 获取${province}投档分数线完成，总记录数: ${rows.length}`);
     
-    return allData;
+    return rows;
   },
 
   async getByProvinceAndYear(province: string, year: number): Promise<AdmissionScore[]> {
     if (!supabase) return [];
     
-    const allData: AdmissionScore[] = [];
-    let page = 0;
-    const pageSize = 500;
+    const { rows, error } = await fetchAllPages<AdmissionScore>({
+      pageSize: 500,
+      fetchPage: async (from, to) => {
+        const { data, error } = await supabase
+          .from(TABLES.ADMISSION_SCORES)
+          .select('*')
+          .eq('province', province)
+          .eq('year', year)
+          .order('id')
+          .range(from, to);
+        
+        return { data, error };
+      },
+    });
     
-    while (true) {
-      const start = page * pageSize;
-      const end = (page + 1) * pageSize - 1;
-      
-      const { data, error } = await supabase
-        .from(TABLES.ADMISSION_SCORES)
-        .select('*')
-        .eq('province', province)
-        .eq('year', year)
-        .order('id')
-        .range(start, end);
-      
-      if (error) {
-        if (import.meta.env.DEV) console.error(`获取${province}${year}年投档分数线失败:`, error);
-        break;
-      }
-      
-      if (!data || data.length === 0) {
-        break;
-      }
-      
-      allData.push(...data);
-      
-      if (data.length < pageSize) {
-        break;
-      }
-      
-      page++;
+    if (error) {
+      if (import.meta.env.DEV) console.error(`获取${province}${year}年投档分数线失败:`, error);
     }
     
-    if (import.meta.env.DEV) console.log(`[DEBUG][admissionScoreService] 获取${province}${year}年投档分数线完成，总记录数: ${allData.length}`);
+    // 注意：原实现在 error 分支 break 后仍会打印这行"完成"日志，
+    // 因此这里不能 early-return，否则会少一条日志（行为差异）。
+    if (import.meta.env.DEV) console.log(`[DEBUG][admissionScoreService] 获取${province}${year}年投档分数线完成，总记录数: ${rows.length}`);
     
-    return allData;
+    return rows;
   },
 
   async getBySchool(schoolName: string): Promise<AdmissionScore[]> {
@@ -197,46 +157,29 @@ export const admissionScoreService = {
     if (!supabase) return [];
     
     // 分页拉取，避免 limit(10000) 在数据量更大时截断
-    const allData: AdmissionScore[] = [];
-    let page = 0;
-    const pageSize = 500;
+    const { rows, error } = await fetchAllPages<AdmissionScore>({
+      pageSize: 500,
+      fetchPage: async (from, to) => {
+        let query = supabase
+          .from(TABLES.ADMISSION_SCORES)
+          .select('*')
+          .gte('score', minScore)
+          .lte('score', maxScore)
+          .range(from, to);
+        
+        if (year) {
+          query = query.eq('year', year);
+        }
+        
+        return await query.order('score', { ascending: false });
+      },
+    });
     
-    while (true) {
-      const start = page * pageSize;
-      const end = (page + 1) * pageSize - 1;
-      
-      let query = supabase
-        .from(TABLES.ADMISSION_SCORES)
-        .select('*')
-        .gte('score', minScore)
-        .lte('score', maxScore)
-        .range(start, end);
-      
-      if (year) {
-        query = query.eq('year', year);
-      }
-      
-      const { data, error } = await query.order('score', { ascending: false });
-      
-      if (error) {
-        if (import.meta.env.DEV) console.error('获取分数段投档线失败:', error);
-        break;
-      }
-      
-      if (!data || data.length === 0) {
-        break;
-      }
-      
-      allData.push(...data);
-      
-      if (data.length < pageSize) {
-        break;
-      }
-      
-      page++;
+    if (error) {
+      if (import.meta.env.DEV) console.error('获取分数段投档线失败:', error);
     }
     
-    return allData;
+    return rows;
   },
 
   async getSchoolStats(schoolName?: string): Promise<SchoolScoreStats[]> {
