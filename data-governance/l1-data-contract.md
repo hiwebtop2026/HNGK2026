@@ -1,4 +1,4 @@
-# L1 数据契约方案（修订版 v6，只方案不执行）
+# L1 数据契约方案（修订版 v7，只方案不执行）
 
 > 日期：2026-12-17　状态：**待审，未定稿**（对应数据侧 v7 冻结包）
 > 范围：只出方案。不改代码、不建表、不执行 SQL、不碰生产 DDL。
@@ -12,6 +12,7 @@
 > P0-3 §3.4 更正短码口径（115 个短码**参与 join**，仅 537 行 `HL####` 为 null；115 对同数字码需带选科区分）；
 > P1-4 回滚前 ACL 快照；P1-5 补 `GRANT USAGE ON SCHEMA public`；P1-6 RLS 状态改为“未知，一律加策略”；P1-7 `NOTIFY` 后轮询 schema cache；
 > 决定-8 第 8 步**只收映射表**，不 revoke `admission_scores`。
+> **v7 变更（本次）**：新增 `agm_reader` 的**显式表级授权**（`GRANT USAGE ON SCHEMA public` + 三张基表 `GRANT SELECT`），并明确“只有 RLS policy、没有表级 SELECT 会 `permission denied`（42501）而不是 0 行”；上线顺序改为“先建角色与授权，再建视图”；ACL 矩阵标注“显式 GRANT”；回滚按 §4.3 快照恢复。
 
 ---
 
@@ -128,9 +129,9 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 
 | 对象 | owner | anon | authenticated | service_role | agm_reader |
 | --- | --- | --- | --- | --- | --- |
-| `admission_scores`（表） | postgres | SELECT（**保持，不 revoke**） | SELECT（**保持**） | ALL（不变） | SELECT |
-| `admission_group_map`（表，内部） | postgres | **REVOKE ALL**（`FROM PUBLIC, anon, authenticated`） | **REVOKE ALL** | ALL | SELECT |
-| `major_scores`（表） | postgres | SELECT（L1 保持） | SELECT | ALL | SELECT |
+| `admission_scores`（表） | postgres | SELECT（**保持，不 revoke**） | SELECT（**保持**） | ALL（不变） | **SELECT（显式 GRANT）** |
+| `admission_group_map`（表，内部） | postgres | **REVOKE ALL**（`FROM PUBLIC, anon, authenticated`） | **REVOKE ALL** | ALL | **SELECT（显式 GRANT）** |
+| `major_scores`（表） | postgres | SELECT（L1 保持） | SELECT | ALL | **SELECT（显式 GRANT）** |
 | `v_admission_scores_with_uid`（视图） | **agm_reader** | **SELECT** | SELECT | SELECT | — |
 | `v_admission_group_map`（视图，内部） | agm_reader | **REVOKE ALL** | REVOKE ALL | SELECT | — |
 | `v_major_scores_norm`（视图，4 列） | agm_reader | **SELECT** | SELECT | SELECT | — |
@@ -143,19 +144,35 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 
 | 步 | 动作 | 判定 / 说明 |
 | --- | --- | --- |
-| 1 | 装载映射表（离线 CSV，`(year, group_code)` 幂等） | 10,374 行 |
-| 2 | 建视图 `v_admission_scores_with_uid`（含内部视图） | 列见 §3.1 |
-| 3 | `GRANT SELECT` 给 anon / authenticated | 只授视图，不授基表 |
-| 4 | `NOTIFY pgrst, 'reload schema'` 后**轮询**（`GET /rest/v1/v_admission_scores_with_uid?select=id&limit=1`，间隔 1s、上限 60s，直到 200） | 不能 `NOTIFY` 后立刻验；cache 未刷新会假 404 |
-| 5 | **`SET LOCAL ROLE agm_reader` 验行数**（必须 `BEGIN; … ROLLBACK;` 包裹） | **必须 10,911；`year=2026` 必须 2,958**；不达标即停 |
-| 6 | **验行数通过后才合 loader PR** | 仅改 `TABLES.ADMISSION_SCORES` 一个常量 |
-| 7 | 线上确认视图 200 且行数一致 | 2026 = 6 页 |
-| 8 | `REVOKE ALL ON` **仅映射表与内部视图**（`admission_group_map`、`v_admission_group_map`），`FROM PUBLIC, anon, authenticated` | **不 revoke `admission_scores`**（见下） |
+| 1 | 建角色 `agm_reader`（`NOLOGIN NOSUPERUSER NOBYPASSRLS`） | 不存在则建；已存在则核对属性 |
+| 2 | **`GRANT USAGE ON SCHEMA public` + 三张基表 `GRANT SELECT` 给 `agm_reader`** | **只有 policy 不够，缺表级授权直接 42501** |
+| 3 | 装载映射表（离线 CSV，`(year, group_code)` 幂等） | 10,374 行 |
+| 4 | 建视图 `v_admission_scores_with_uid`（含内部视图，owner = `agm_reader`） | 列见 §3.1 |
+| 5 | `GRANT SELECT` 视图给 anon / authenticated | 只授视图，不授基表 |
+| 6 | `NOTIFY pgrst, 'reload schema'` 后**轮询**（`GET /rest/v1/v_admission_scores_with_uid?select=id&limit=1`，间隔 1s、上限 60s，直到 200） | 不能 `NOTIFY` 后立刻验；cache 未刷新会假 404 |
+| 7 | **`SET LOCAL ROLE agm_reader` 验行数**（必须 `BEGIN; … ROLLBACK;` 包裹） | **必须 10,911；`year=2026` 必须 2,958**；不达标即停 |
+| 8 | **验行数通过后才合 loader PR** | 仅改 `TABLES.ADMISSION_SCORES` 一个常量 |
+| 9 | 线上确认视图 200 且行数一致 | 2026 = 6 页 |
+| 10 | `REVOKE ALL ON` **仅映射表与内部视图**（`admission_group_map`、`v_admission_group_map`），`FROM PUBLIC, anon, authenticated` | **不 revoke `admission_scores`**（见下） |
 
+- **第 1–2 步的授权语句（终稿，只给 `agm_reader`）**：
+  ```sql
+  -- 1) schema 使用权：缺它连 public.v_* 都解析不到
+  GRANT USAGE ON SCHEMA public TO agm_reader;
+
+  -- 2) 三张基表的表级 SELECT：缺它 definer 视图报 42501，而不是 0 行
+  GRANT SELECT ON TABLE public.admission_scores,
+                        public.major_scores,
+                        public.admission_group_map
+    TO agm_reader;
+  ```
+  **只授 `agm_reader`，不得扩到 `anon` / `authenticated`**：这两个角色已经有各自的直读路径（`major_scores` 保持 SELECT、`admission_scores` 明确不收口），再给它们映射表权限会直接作废第 10 步的收口。
+- **policy ≠ privilege**：RLS 策略只决定“能看到哪些行”，表级 `GRANT` 决定“能不能碰这张表”。缺 `GRANT` 时报 `permission denied for table ...`（SQLSTATE 42501）；缺 policy 时才是 0 行。两者现象不同，验收时先看错误码再看行数。
+- **为什么必须先授权再建视图**：视图以 `agm_reader` 为 owner、`security_invoker=false`，执行时用 owner 权限读基表；owner 没有表级 SELECT 时，建视图不报错，但**第一次查询就 42501**，且 `NOTIFY` 轮询也会失败，容易误判成 schema cache 问题。
 - **为什么不能先合 loader**：GitHub Pages 在 PR 合入 `main` 后**立即发布**；视图未建或未授权时线上直接 404，应用回退静态数据，属用户可见故障。视图+授权先落地，loader 后合，中间窗口页面仍走旧读法，无感知。
-- 第 5 步必须在**换身份**下执行（见 §3.5），用 postgres 身份计数会绕过 RLS，测不出 `agm_reader` 的真实可读性。
-- 第 8 步不得提前：`REVOKE` 早于 loader 合并会立即打断现网（旧代码仍读基表）。
-- **第 5 步的事务要求**：`SET LOCAL ROLE` 只在事务内有效，SQL Editor 里单条执行等于没换身份。必须整段执行：
+- 第 7 步必须在**换身份**下执行（见 §3.5），用 postgres 身份计数会绕过 RLS，测不出 `agm_reader` 的真实可读性。
+- 第 10 步不得提前：`REVOKE` 早于 loader 合并会立即打断现网（旧代码仍读基表）。
+- **第 7 步的事务要求**：`SET LOCAL ROLE` 只在事务内有效，SQL Editor 里单条执行等于没换身份。必须整段执行：
   ```sql
   BEGIN;
   SET LOCAL ROLE agm_reader;
@@ -163,8 +180,8 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
   SELECT count(*) FROM public.v_admission_scores_with_uid WHERE year = 2026;  -- 2,958
   ROLLBACK;
   ```
-  返回 0 行或报权限错误都算不通过，不得合 loader PR。
-- **第 8 步的收口语句（终稿：只收映射表，不碰投档表）**：
+  返回 0 行或报权限错误（含 42501）都算不通过，不得合 loader PR。
+- **第 10 步的收口语句（终稿：只收映射表，不碰投档表）**：
   ```sql
   REVOKE ALL ON TABLE public.admission_group_map       FROM PUBLIC, anon, authenticated;
   REVOKE ALL ON TABLE public.v_admission_group_map     FROM PUBLIC, anon, authenticated;
@@ -180,7 +197,7 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
   ② 外部 BI/脚本调用方书面确认或已迁移；
   ③ ACL 快照已存档（§4.3），回滚脚本演练通过；
   ④ `agm_reader` 三表策略与换身份计数门禁（§4.2 第 18 项）连续两次通过。
-- 回滚：`GRANT SELECT ON public.admission_scores TO anon, authenticated;` 秒级恢复（当前 `PUBLIC` 无表权限，无需恢复 `PUBLIC`）；视图可独立 DROP，不影响基表。
+- 回滚：按 §4.3 快照恢复；本次对 `admission_scores` **无权限变更**，无需恢复 anon 授权；视图可独立 DROP。
 
 ### 3.4 `group_code` 格式实测（join 前提）
 
@@ -302,6 +319,7 @@ CREATE POLICY uid_reader_select ON public.admission_group_map
   FOR SELECT TO agm_reader USING (true);
 ```
 
+   **注意：这三条只是 RLS policy，不会自动带来表级权限**；`agm_reader` 还必须有 §3.3 第 2 步的 `GRANT SELECT`，否则报 42501 而非 0 行。
    为什么必须含 `major_scores`：迁移 `20261215000000_rls_single_source.sql:41-59` 已把 `major_scores` 纳入 RLS，但第 74-93 行只给 `anon, authenticated` 建策略；`v_major_scores_norm` 以 `agm_reader` 身份读基表，**没有这条策略会静默返回 0 行**，且与投档侧 0 行现象一模一样，很难区分。
 
 4. 角色还需 schema 使用权，否则连视图名都解析不到（缺 `USAGE` 时报 `permission denied for schema public`，与 0 行不同）：
@@ -331,7 +349,7 @@ ROLLBACK;
 
 1. 映射表按 `(year, group_code)` 幂等装载（TRUNCATE + COPY 或 upsert）；10,374 行。
 2. `v_admission_scores_with_uid` 为纯 LEFT JOIN 视图；`v_major_scores_norm` 为 `major_scores` 四列投影 + uid join。**不 UPDATE 任何基表**。
-3. 顺序按 §3.3 终稿：装映射表 → 建视图 → 授权 → `NOTIFY pgrst` → **`SET LOCAL ROLE agm_reader` 验行数（10,911 / 2026 2,958）** → 合 loader PR（Pages 自动发布）→ 线上验证 → 最后只 REVOKE **映射表与内部视图**（不动 `admission_scores`）。**验行数不通过不得合 loader。**
+3. 顺序按 §3.3 终稿：建角色 → `GRANT USAGE` + 三表 `GRANT SELECT` → 装映射表 → 建视图 → 授权视图 → `NOTIFY pgrst` → **`SET LOCAL ROLE agm_reader` 验行数（10,911 / 2026 2,958）** → 合 loader PR（Pages 自动发布）→ 线上验证 → 最后只 REVOKE **映射表与内部视图**（不动 `admission_scores`）。**验行数不通过不得合 loader。**
 
 ### 4.2 校验清单（staging 与生产各一次）
 
@@ -359,6 +377,7 @@ ROLLBACK;
 | 20 | anon 读 `admission_group_map` / `v_admission_group_map` | **403/401**（收口后） |
 | 21 | `agm_reader` 三表策略齐全 | 3 条（`admission_scores`/`major_scores`/`admission_group_map`） |
 | 22 | `agm_reader` schema USAGE | true |
+| 23 | `agm_reader` 三表表级 SELECT（`has_table_privilege(...,'SELECT')`） | 三张均 true，缺一即 42501 |
 
 > 1,359 与 491：校验 6/7 用 1,359 口径（映射表全量）；491 仅出现在“legacy 静态集回退”说明中，不设校验门槛。
 
@@ -388,6 +407,7 @@ SELECT 'v_admission_group_map',
 | REVOKE 映射表 | 按快照逐条 `GRANT`（不写死 `GRANT SELECT TO anon`，以快照为准） | 秒级 |
 | 映射表 | `DROP TABLE admission_group_map` | 不影响基表 |
 | `admission_scores` | **无操作**（本次不 revoke） | 无 |
+| `agm_reader` 的 `GRANT` | 授权为新增，回滚 = `REVOKE USAGE ON SCHEMA public FROM agm_reader;` + `REVOKE SELECT ON 三表 FROM agm_reader;`；执行前先跑快照确认原本无权限 | 只影响新视图，不影响现网 |
 
 ### 4.4 验收
 
