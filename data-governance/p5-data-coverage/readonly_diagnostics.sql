@@ -3,9 +3,11 @@
 -- 用途：复现《数据核对与补齐优化方案》中的全部数字
 -- 安全：本文件只包含 SELECT / WITH，不含任何 DDL/DML，可在 SQL Editor 反复执行
 -- 前置：Supabase SQL Editor，或 psql（只读账号亦可，全部为表读取）
--- 说明：本脚本未在库内执行（当前环境无 service_role / DB 直连凭据）；
---       文中数字由等价的只读 REST 全量拉取（10,911 + 17,575 行）后本地聚合核对，
---       SQL 与之一一对应，用于在 SQL Editor 复现。
+-- 校验：已用 pglast v7.13（libpg_query，PostgreSQL 官方解析器）解析全文，
+--       15 条语句全部通过；regexp_replace 参数个数 ∈ {3,4}、replace = 3、
+--       Q8 的 UNION ALL 两分支列数均为 3（详见交付说明）。
+-- 数据：本脚本未在库内执行（无 service_role/直连凭据）；文中数字由等价的只读
+--       REST 全量拉取（10,911 + 17,575 行）后本地聚合核对，SQL 与之一一对应。
 -- 说明：所有“组号”解析统一使用生产同款规则：
 --       substring(coalesce(nullif(major_group,''), subject_requirement)
 --                 from '[（(]\s*0*(\d{1,3})\s*[）)]')
@@ -84,9 +86,9 @@ WITH y AS (SELECT 2023 AS yr),                       -- ← 改这里：2023 / 2
 g26 AS (
   SELECT regexp_replace(
            regexp_replace(
-             regexp_replace(replace(replace(regexp_replace(school_name,'\s','','g'),'（','('),'）',')'),
-                            '\([^()]*\)$',''),
-             '(校区|分校)$','')                                        AS skey,
+             replace(replace(regexp_replace(school_name,'\s','','g'),'（','('),'）',')'),
+             '\([^()]*\)$',''),
+           '(校区|分校)$','')                                         AS skey,
          substring(group_number from '0*(\d{1,3})')                    AS grp
   FROM admission_scores, y
   WHERE year = 2026
@@ -94,9 +96,9 @@ g26 AS (
 maj AS (
   SELECT regexp_replace(
            regexp_replace(
-             regexp_replace(replace(replace(regexp_replace(school_name,'\s','','g'),'（','('),'）',')'),
-                            '\([^()]*\)$',''),
-             '(校区|分校)$','')                                        AS skey,
+             replace(replace(regexp_replace(school_name,'\s','','g'),'（','('),'）',')'),
+             '\([^()]*\)$',''),
+           '(校区|分校)$','')                                         AS skey,
          substring(coalesce(nullif(major_group,''), subject_requirement)
                    from '[（(]\s*0*(\d{1,3})\s*[）)]')                  AS grp
   FROM major_scores, y
