@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/paginatedQuery';
 import { cacheService } from './cacheService';
 import { buildSafeLikePattern, sanitizeSearchInput } from '../utils/inputSanitizer';
+import { normalizeSchoolName } from '../lib/schoolName';
 
 export interface MajorScore {
   id: string;
@@ -27,6 +28,20 @@ export interface MajorScore {
   updated_at: string;
   admission_probability?: number;
   tier?: '冲' | '稳' | '保';
+}
+
+/**
+ * ilike 只能做子串匹配，查「北京大学」会把「北京大学医学部」一起查出来，
+ * 生成方案时这些他校（他校区）的专业会被挂到当前院校下。
+ * 这里在拿到结果后再按归一化院校名做一次精确筛选。
+ * 若没有精确同名记录，则原样返回（库里只存了别名/校区名的院校不能被改成「无数据」）。
+ */
+function pickSameSchoolRows(rows: MajorScore[], schoolName: string): MajorScore[] {
+  const target = normalizeSchoolName(schoolName);
+  if (!target) return rows;
+
+  const exact = rows.filter(row => normalizeSchoolName(row.school_name || '') === target);
+  return exact.length > 0 ? exact : rows;
 }
 
 export interface SchoolMajorStats {
@@ -93,7 +108,7 @@ export const majorScoreService = {
         return [];
       }
 
-      return data || [];
+      return pickSameSchoolRows(data || [], schoolName);
     }, sanitizeSearchInput(schoolName), province);
   },
 
@@ -340,9 +355,11 @@ export const majorScoreService = {
   
   clearCache(): void {
     cacheService.clearByPrefix('getBySchool');
+    cacheService.clearByPrefix('getBySchoolAndProvince');
     cacheService.clearByPrefix('getBySchoolAndYear');
     cacheService.clearByPrefix('getByScoreRange');
     cacheService.clearByPrefix('getByScoreRangeAndYear');
+    cacheService.clearByPrefix('getByProvince');
     cacheService.clearByPrefix('searchMajors');
     cacheService.clearByPrefix('searchMajorsByProvince');
     cacheService.clearByPrefix('getSchoolStats');

@@ -57,7 +57,9 @@ export function MajorScorePage() {
 
   const years = [2023, 2024, 2025];
   const batches = ['', '本科批', '本科提前批'];
-  const subjects = ['', '不限', '物理必选', '物+化(2科必选)', '必选物理'];
+  // 选项值必须与库内 subject_requirement 的实际写法一致，否则 ilike 恒为 0 行。
+  // 库里写的是「必选物理」而不是「物理必选」（生产 major_scores 前者 2988 行、后者 0 行）。
+  const subjects = ['', '不限', '物+化(2科必选)', '必选物理'];
   const provinces = ['', '海南', '天津', '宁夏', '其他'];
   
   const textPrimary = isDark ? 'text-white' : 'text-gray-800';
