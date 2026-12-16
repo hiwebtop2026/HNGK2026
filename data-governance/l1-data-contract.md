@@ -1,11 +1,17 @@
-# L1 数据契约方案（修订版 v5，只方案不执行）
+# L1 数据契约方案（修订版 v6，只方案不执行）
 
 > 日期：2026-12-17　状态：**待审，未定稿**（对应数据侧 v7 冻结包）
 > 范围：只出方案。不改代码、不建表、不执行 SQL、不碰生产 DDL。
 > v0–v2 按架构师 5 条设计点修订（join 进 admission 视图、ACL 定死 definer、491/1,359 并列、required nullable、#36 分批）。
 > v3 新增：§3.4 `group_code` 前导零/格式实测与比较 SQL；§3.5 `agm_reader` RLS 可读性判据、检查 SQL 与结论（加策略不改 owner）；§4.2 第 17–19 项。
 > v4 变更：§3.3 上线顺序改为「建视图 → 授权 → 换身份验行数 → 才合 loader PR → 最后 REVOKE 基表」，并注明 Pages 合并即发布、先合 loader 会 404；§3.5 检查 SQL 标注为待架构师决定后再由用户执行。
-> **v5 变更（本次）**：§3.3 第 5 步与 §3.5 验收 SQL 明确必须 `BEGIN; … ROLLBACK;` 包裹（单条执行不生效）；第 8 步收口改为 `REVOKE ALL ... FROM PUBLIC, anon, authenticated`，基表与映射表两张都覆盖，ACL 矩阵同步标注含 PUBLIC。
+> v5 变更：第 5 步与 §3.5 验收 SQL 必须 `BEGIN; … ROLLBACK;` 包裹；第 8 步收口语句含 `FROM PUBLIC`。
+> **v6 变更（本次，3 P0 + 3 P1 + 架构决定）**：
+> P0-1 主视图补回 `id`（`admissionScoreService.ts:90,120` 用 `.order('id')`，缺列会 400）；
+> P0-2 `agm_reader` 策略覆盖 `admission_scores` / `major_scores` / `admission_group_map` 三表；
+> P0-3 §3.4 更正短码口径（115 个短码**参与 join**，仅 537 行 `HL####` 为 null；115 对同数字码需带选科区分）；
+> P1-4 回滚前 ACL 快照；P1-5 补 `GRANT USAGE ON SCHEMA public`；P1-6 RLS 状态改为“未知，一律加策略”；P1-7 `NOTIFY` 后轮询 schema cache；
+> 决定-8 第 8 步**只收映射表**，不 revoke `admission_scores`。
 
 ---
 
@@ -92,12 +98,14 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 
 | 列 | 类型 | 来源 |
 | --- | --- | --- |
+| **`id`** | **`uuid`（按 text 输出）** | `admission_scores`，**必须保留** |
 | `year` / `group_code` / `group_name` / `school_name` / `school_code` | 原样 | `admission_scores` |
 | `group_number` / `subject_requirement` / `score` / `plan_count` / `admission_count` / `batch_type` / `province` | 原样 | `admission_scores` |
 | `group_uid` | `text`（可空） | 映射表 LEFT JOIN，无行则 null |
 | `uid_status` | `text`（可空） | 同上；null 由前端归一为 `none` |
 
-- **不含** `id / created_at / updated_at`：已核（`grep AdmissionScore` 仅接口声明，无业务读取）；`AdmissionScore` 三列改为可选或删除，属 L1 实现时的类型小改。
+- **`id` 不可省**：`admissionScoreService.ts:90`（`getByProvince`）与 `:120`（`getByProvinceAndYear`）都调用 `.order('id')` 并配合 `.range()` 分页；视图缺 `id` 时 PostgREST 直接 400（`column ... does not exist`），loader 主链路整体失败。`id` 是 uuid 主键，非敏感字段，可对外。
+- **不含** `created_at / updated_at`：已核无业务读取；`AdmissionScore` 两列改可选，属实现时类型小改。
 - join 键：`(admission_scores.year = map.year AND admission_scores.group_code = map.group_code)`；映射表 PK 即 `(year, group_code)`，不会放大行数（PK 唯一）。
 - 不带 join 命中的行也必须保留（LEFT JOIN），保证行数与现状一致（10,911 / 本科批 10,808）。
 - `group_uid` 非空覆盖率（映射表 10,374 行 / 投档 10,911 行）：2026 **2,958/2,958**、2025 2,386/2,565、2024 2,243/2,422、2023 2,787/2,966；历史各年 **179 行无映射**，实测全部是 `HL####` 编码（见 §3.4），这些行 `group_uid=null`、`uid_status=null`，前端归一为 `none`。
@@ -120,8 +128,8 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 
 | 对象 | owner | anon | authenticated | service_role | agm_reader |
 | --- | --- | --- | --- | --- | --- |
-| `admission_scores`（表） | postgres | **REVOKE ALL**（含 PUBLIC） | **REVOKE ALL**（含 PUBLIC） | ALL（不变） | SELECT |
-| `admission_group_map`（表，内部） | postgres | **REVOKE ALL**（含 PUBLIC） | **REVOKE ALL**（含 PUBLIC） | ALL | SELECT |
+| `admission_scores`（表） | postgres | SELECT（**保持，不 revoke**） | SELECT（**保持**） | ALL（不变） | SELECT |
+| `admission_group_map`（表，内部） | postgres | **REVOKE ALL**（`FROM PUBLIC, anon, authenticated`） | **REVOKE ALL** | ALL | SELECT |
 | `major_scores`（表） | postgres | SELECT（L1 保持） | SELECT | ALL | SELECT |
 | `v_admission_scores_with_uid`（视图） | **agm_reader** | **SELECT** | SELECT | SELECT | — |
 | `v_admission_group_map`（视图，内部） | agm_reader | **REVOKE ALL** | REVOKE ALL | SELECT | — |
@@ -130,7 +138,7 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 - 两个视图均为 **definer（`security_invoker = false`）**：这是能在 REVOKE 基表后仍可读的唯一方式。`v_major_scores_norm` 同样用 definer，仅为将来收口时只改 GRANT/REVOKE、不改视图定义。
 - `search_path`：`ALTER ROLE agm_reader SET search_path = pg_catalog, public;`，视图定义内所有对象**全限定**（`public.admission_scores` 等），防 definer 视图的 search_path 注入。
 - 视图属性：`SET (security_invoker = false, security_barrier = true)`；`REVOKE ALL ON <view> FROM PUBLIC` 后再 GRANT。
-- **definer 视图的 RLS 语义**：`agm_reader` 既非表 owner 也无 `BYPASSRLS`，因此**基表 RLS 对它仍生效**。当前基表 RLS 未启用（与现状一致，不改）；若将来启用 RLS，必须为 `agm_reader` 加 SELECT 策略，否则视图返回 0 行——此条写入上线检查。
+- **definer 视图的 RLS 语义**：`agm_reader` 既非表 owner 也无 `BYPASSRLS`，因此**基表 RLS 对它仍生效**。**当前 RLS 状态未知**：仓库迁移 `20261215000000_rls_single_source.sql` 已把 `admission_scores` / `major_scores` 纳入 RLS，但生产是否已执行未验证（anon 实测可读全表 10,911 行，只能说明当前未被拦截）。因此**无论开关都加策略**（见 §3.5），不依赖“未启用”这一假设。
 - **上线顺序（终稿，不可颠倒）**：
 
 | 步 | 动作 | 判定 / 说明 |
@@ -138,11 +146,11 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
 | 1 | 装载映射表（离线 CSV，`(year, group_code)` 幂等） | 10,374 行 |
 | 2 | 建视图 `v_admission_scores_with_uid`（含内部视图） | 列见 §3.1 |
 | 3 | `GRANT SELECT` 给 anon / authenticated | 只授视图，不授基表 |
-| 4 | `NOTIFY pgrst, 'reload schema'` | 否则 schema cache 仍 404 |
+| 4 | `NOTIFY pgrst, 'reload schema'` 后**轮询**（`GET /rest/v1/v_admission_scores_with_uid?select=id&limit=1`，间隔 1s、上限 60s，直到 200） | 不能 `NOTIFY` 后立刻验；cache 未刷新会假 404 |
 | 5 | **`SET LOCAL ROLE agm_reader` 验行数**（必须 `BEGIN; … ROLLBACK;` 包裹） | **必须 10,911；`year=2026` 必须 2,958**；不达标即停 |
 | 6 | **验行数通过后才合 loader PR** | 仅改 `TABLES.ADMISSION_SCORES` 一个常量 |
 | 7 | 线上确认视图 200 且行数一致 | 2026 = 6 页 |
-| 8 | 最后 `REVOKE ALL ON TABLE ... FROM PUBLIC, anon, authenticated`（基表 + 映射表两张都收） | 收口，可秒级回滚 |
+| 8 | `REVOKE ALL ON` **仅映射表与内部视图**（`admission_group_map`、`v_admission_group_map`），`FROM PUBLIC, anon, authenticated` | **不 revoke `admission_scores`**（见下） |
 
 - **为什么不能先合 loader**：GitHub Pages 在 PR 合入 `main` 后**立即发布**；视图未建或未授权时线上直接 404，应用回退静态数据，属用户可见故障。视图+授权先落地，loader 后合，中间窗口页面仍走旧读法，无感知。
 - 第 5 步必须在**换身份**下执行（见 §3.5），用 postgres 身份计数会绕过 RLS，测不出 `agm_reader` 的真实可读性。
@@ -156,12 +164,22 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
   ROLLBACK;
   ```
   返回 0 行或报权限错误都算不通过，不得合 loader PR。
-- **第 8 步的收口语句（终稿，两张表都要）**：
+- **第 8 步的收口语句（终稿：只收映射表，不碰投档表）**：
   ```sql
-  REVOKE ALL ON TABLE public.admission_scores     FROM PUBLIC, anon, authenticated;
-  REVOKE ALL ON TABLE public.admission_group_map  FROM PUBLIC, anon, authenticated;
+  REVOKE ALL ON TABLE public.admission_group_map       FROM PUBLIC, anon, authenticated;
+  REVOKE ALL ON TABLE public.v_admission_group_map     FROM PUBLIC, anon, authenticated;
   ```
-  只 revoke `anon/authenticated` 会漏掉 `PUBLIC` 继承路径（Supabase 初始化脚本可能对 `PUBLIC` 授予过默认权限）；`PUBLIC` 一旦持有 SELECT，前两步等于没做。
+  **架构决定：不 revoke `admission_scores`。** 它是公开投档数据，收口的安全收益为零，只会增加回滚与外部依赖风险。只 revoke `anon/authenticated` 而漏 `PUBLIC` 等于没收（Supabase 初始化脚本可能对 `PUBLIC` 授过默认权限），故必须带 `FROM PUBLIC`。
+- **不 revoke 投档表的开发清单依据**（合并前逐条核对）：
+  1. **唯一活跃直读**：`getByProvinceAndYear`（`admissionScoreService.ts:109-136`），经 `HomePage.tsx:157/519` 的加载链调用；一旦 403，首页**静默回退静态数据**，用户无提示。
+  2. `admission_score_stats`、`group_score_changes` 两个视图是 `security_invoker` 直读基表（迁移 `20261215000000` 第 163-183 行），revoke 后一起 403。
+  3. 仓库内 `v_admission_scores_with_uid` **0 命中**、`admission_group_map` **0 引用**——映射表收口不影响任何现存代码。
+  4. 外部 BI/脚本直连情况仓库不可见，revoke 投档表无法自证安全。
+- **后续若要收 `admission_scores`，需同时满足四条件**（缺一不可）：
+  ① 所有直读迁到视图并上线验证（含上条 1、2 两处）；
+  ② 外部 BI/脚本调用方书面确认或已迁移；
+  ③ ACL 快照已存档（§4.3），回滚脚本演练通过；
+  ④ `agm_reader` 三表策略与换身份计数门禁（§4.2 第 18 项）连续两次通过。
 - 回滚：`GRANT SELECT ON public.admission_scores TO anon, authenticated;` 秒级恢复（当前 `PUBLIC` 无表权限，无需恢复 `PUBLIC`）；视图可独立 DROP，不影响基表。
 
 ### 3.4 `group_code` 格式实测（join 前提）
@@ -183,12 +201,13 @@ uidStatus: 'anchored' | 'annual_domain' | 'none';  // 必填
    - 批次分布：本科批 434、本科批A段 92、本科提前批A段 11。
    - 全部**无组号**，映射表不收录 → 视图中 `group_uid=null`；其中 434 行本科批本来就被 loader 的“无组号”路径跳过。
 2. 短数字码（115 行：2023 = 110、2024 = 5、2025/2026 = 0）
-   - 形如 `103`（北京大学）、`1001`，是**未补前导零**的写法；同一年内不存在 `103` 与 `000103` 并存（实测零宽重复对 = 0），跨年才出现（2023 `103` vs 2026 `000103`）。
-   - 映射表按原样收录这 115 个短码，故年内 join 仍精确命中。
+   - 形如 `103`、`1001`，是**未补前导零**的写法；映射表按原样收录这 115 个短码，**它们正常参与 join，不是 null**。
+   - **更正前一版的假命题**：同年内确实存在 `103` 与 `000103` 并存——实测 **115 对**（2023 = 110、2024 = 5），其中 **109 对选科代码不同**（例：天津理工大学 2023 `10102` 选科 45 / `010102` 选科 5；河北大学 `15402` 选科 4 / `015402` 选科 489），是**两个不同的专业组**。
+   - 因此：**按 `(year, group_code)` 原样等值是正确的**；若按“去前导零后的数字码”去重或 join，会把 109 对不同的组误并成同一组，并让 uid 张冠李戴。
 
 **join 安全规则**
 - 只做**字符串等值** `a.group_code = m.group_code`，且必须带 `year`（`(year, group_code)` 才是唯一键）。
-- **禁止** `::int`、`ltrim(code,'0')`、`zfill` 等归一：会把 2023 的 `103` 与 2026 的 `000103` 误并为同组，也会让 `HL####` 直接转换失败。
+- **禁止** `::int`、`ltrim(code,'0')`、`zfill` 等归一：会把同年的 115 对（109 对选科不同）误并为同组，也会让 `HL####` 直接转换失败。归一化后必须再叠加 `subject_code` 才能区分，但契约不采用这条路。
 - 视图定义中显式 `ON a.year = m.year AND a.group_code = m.group_code`，不得省略 year。
 
 **比较 SQL（只读，SQL Editor / anon 均可跑）**
@@ -207,7 +226,19 @@ WHERE group_code !~ '^[0-9]{6}$'
 ORDER BY year, group_code
 LIMIT 20;
 
--- 3) 2026 与映射表精确匹配（应为 2,958 / 0）
+-- 3) 反例：同数字码、不同选科（应按原样等值区分，不得合并）
+SELECT a.year, a.group_code, a.subject_requirement, a.school_name, a.score,
+       b.group_code AS padded_code, b.subject_requirement AS padded_subject
+FROM public.admission_scores a
+JOIN public.admission_scores b
+  ON b.year = a.year
+ AND b.school_name = a.school_name
+ AND b.group_code = lpad(a.group_code, 6, '0')
+WHERE a.year IN (2023, 2024)
+  AND a.group_code ~ '^[0-9]{1,5}$'
+LIMIT 20;
+
+-- 4) 2026 与映射表精确匹配（应为 2,958 / 0）
 SELECT count(*) FILTER (WHERE m.group_code IS NOT NULL) AS matched,
        count(*) FILTER (WHERE m.group_code IS NULL)     AS unmatched
 FROM public.admission_scores a
@@ -259,17 +290,27 @@ WHERE rolname IN ('anon', 'authenticated', 'service_role', 'agm_reader');
 
 1. **不改 owner**：表 owner 天然具备 `ALTER/DROP/TRUNCATE` 等权限，无法只给只读，违背最小权限；且启用 `FORCE ROW LEVEL SECURITY` 后 owner 同样受策略约束，靠 owner 不是稳定解法。
 2. **加显式 SELECT 策略**：策略与 RLS 开关解耦——RLS 关闭时不生效但无害，将来开启 RLS 不会退化为 0 行。
-3. 需要两条策略（`admission_scores`、`admission_group_map`），随迁移执行，**本次不执行**：
+3. 需要**三条**策略（`admission_scores`、`major_scores`、`admission_group_map`），随迁移执行，**本次不执行**：
 
 ```sql
--- 草案，评审后落地
+-- 草案，评审后落地（三表缺一不可）
 CREATE POLICY uid_reader_select ON public.admission_scores
+  FOR SELECT TO agm_reader USING (true);
+CREATE POLICY uid_reader_select ON public.major_scores
   FOR SELECT TO agm_reader USING (true);
 CREATE POLICY uid_reader_select ON public.admission_group_map
   FOR SELECT TO agm_reader USING (true);
 ```
 
-4. **验收必须换身份验证**，不能只用 SQL Editor 的 postgres 身份（会绕过 RLS）：
+   为什么必须含 `major_scores`：迁移 `20261215000000_rls_single_source.sql:41-59` 已把 `major_scores` 纳入 RLS，但第 74-93 行只给 `anon, authenticated` 建策略；`v_major_scores_norm` 以 `agm_reader` 身份读基表，**没有这条策略会静默返回 0 行**，且与投档侧 0 行现象一模一样，很难区分。
+
+4. 角色还需 schema 使用权，否则连视图名都解析不到（缺 `USAGE` 时报 `permission denied for schema public`，与 0 行不同）：
+
+```sql
+GRANT USAGE ON SCHEMA public TO agm_reader;
+```
+
+5. **验收必须换身份验证**，不能只用 SQL Editor 的 postgres 身份（会绕过 RLS）：
 
 ```sql
 BEGIN;
@@ -279,8 +320,8 @@ SELECT count(*) FROM public.v_admission_scores_with_uid WHERE year = 2026;  -- �
 ROLLBACK;
 ```
 
-5. 若检查发现 `relrowsecurity = false`：视图当前可读，但仍按上述加策略作防御，并把“以 `agm_reader` 计数 = 10,911”列为上线门禁（§4.2 第 18 项）。
-6. **第 4 段必须整段执行**：`SET LOCAL ROLE` 仅在事务内生效，单条执行不会切换身份，会以 postgres 身份返回 10,911，形成假通过。缺 `BEGIN`/`ROLLBACK` 的写法一律视为无效验收。
+6. 若检查发现 `relrowsecurity = false`：视图当前可读，但仍按上述加策略作防御，并把“以 `agm_reader` 计数 = 10,911”列为上线门禁（§4.2 第 18 项）。
+7. **第 4 段必须整段执行**：`SET LOCAL ROLE` 仅在事务内生效，单条执行不会切换身份，会以 postgres 身份返回 10,911，形成假通过。缺 `BEGIN`/`ROLLBACK` 的写法一律视为无效验收。
 
 ---
 
@@ -290,7 +331,7 @@ ROLLBACK;
 
 1. 映射表按 `(year, group_code)` 幂等装载（TRUNCATE + COPY 或 upsert）；10,374 行。
 2. `v_admission_scores_with_uid` 为纯 LEFT JOIN 视图；`v_major_scores_norm` 为 `major_scores` 四列投影 + uid join。**不 UPDATE 任何基表**。
-3. 顺序按 §3.3 终稿：装映射表 → 建视图 → 授权 → `NOTIFY pgrst` → **`SET LOCAL ROLE agm_reader` 验行数（10,911 / 2026 2,958）** → 合 loader PR（Pages 自动发布）→ 线上验证 → 最后 REVOKE 基表。**验行数不通过不得合 loader。**
+3. 顺序按 §3.3 终稿：装映射表 → 建视图 → 授权 → `NOTIFY pgrst` → **`SET LOCAL ROLE agm_reader` 验行数（10,911 / 2026 2,958）** → 合 loader PR（Pages 自动发布）→ 线上验证 → 最后只 REVOKE **映射表与内部视图**（不动 `admission_scores`）。**验行数不通过不得合 loader。**
 
 ### 4.2 校验清单（staging 与生产各一次）
 
@@ -308,24 +349,45 @@ ROLLBACK;
 | 10 | 2024 专业分非空 uid | 0 |
 | 11 | 2025 专业分已赋 uid | 5,737 |
 | 12 | `v_major_scores_norm` 列数 | 4 |
-| 13 | anon 读 `admission_scores` | **403/401**（收口后） |
-| 14 | anon 读两个视图 | 200 |
+| 13 | anon 读 `admission_scores` | **200**（明确不收口） |
+| 14 | anon 读 `v_admission_scores_with_uid` / `v_major_scores_norm` | 200 |
 | 15 | `EXPLAIN` 视图 + `year=2026` | 扫描行数 ≈ 2,958，不得全表 10,911 |
 | 16 | `admission_scores.group_uid` 列 | 0（仍不存在） |
 | 17 | 2026 `group_code` 精确匹配映射表 | matched 2,958 / unmatched 0 |
 | 18 | **以 `agm_reader` 身份**读主视图（**合 loader PR 前的门禁**） | 10,911（2026 = 2,958），不得为 0 |
-| 19 | 视图 `group_uid` 空值分布 | 仅 `HL####` 537 行为 null，其余非 null |
+| 19 | 视图 `group_uid` 空值分布 | 仅 `HL####` 537 行为 null，其余非 null（115 个短码必须有值） |
+| 20 | anon 读 `admission_group_map` / `v_admission_group_map` | **403/401**（收口后） |
+| 21 | `agm_reader` 三表策略齐全 | 3 条（`admission_scores`/`major_scores`/`admission_group_map`） |
+| 22 | `agm_reader` schema USAGE | true |
 
 > 1,359 与 491：校验 6/7 用 1,359 口径（映射表全量）；491 仅出现在“legacy 静态集回退”说明中，不设校验门槛。
 
 ### 4.3 回滚
 
+**回滚前必须先做 ACL 快照**（记录 revoke 前的真实授权，不能凭“默认值”恢复）：
+
+```sql
+-- 只读快照，执行 revoke 之前跑，结果存档
+SELECT 'admission_group_map' AS obj,
+       has_table_privilege('anon',          'public.admission_group_map', 'SELECT') AS anon_sel,
+       has_table_privilege('authenticated', 'public.admission_group_map', 'SELECT') AS auth_sel,
+       has_table_privilege('service_role',  'public.admission_group_map', 'SELECT') AS svc_sel,
+       has_table_privilege('agm_reader',    'public.admission_group_map', 'SELECT') AS reader_sel
+UNION ALL
+SELECT 'v_admission_group_map',
+       has_table_privilege('anon',          'public.v_admission_group_map', 'SELECT'),
+       has_table_privilege('authenticated', 'public.v_admission_group_map', 'SELECT'),
+       has_table_privilege('service_role',  'public.v_admission_group_map', 'SELECT'),
+       has_table_privilege('agm_reader',    'public.v_admission_group_map', 'SELECT');
+```
+
 | 变更 | 回滚 | 影响 |
 | --- | --- | --- |
 | 建视图 | `DROP VIEW` | 无 |
 | loader 切视图 | `git revert` 单点常量 | 无数据变更 |
-| REVOKE 基表 | `GRANT SELECT` | 秒级 |
+| REVOKE 映射表 | 按快照逐条 `GRANT`（不写死 `GRANT SELECT TO anon`，以快照为准） | 秒级 |
 | 映射表 | `DROP TABLE admission_group_map` | 不影响基表 |
+| `admission_scores` | **无操作**（本次不 revoke） | 无 |
 
 ### 4.4 验收
 
@@ -358,6 +420,6 @@ ROLLBACK;
 
 ## 6. 待确认
 
-1. `admission_scores` 的 `id / created_at / updated_at` 是否确认可从视图剔除（已核前端无读取，仅接口声明）。
-2. REVOKE 基表前，是否存在仓库外客户端（外部脚本/BI）直连 `admission_scores`：需运维确认，否则先只切 loader、暂不 REVOKE。
+1. `created_at / updated_at` 是否确认可从视图剔除（`id` 已定：必须保留，`.order('id')` 依赖）；已核前端无读取，仅接口声明。
+2. 外部 BI/脚本直连 `admission_scores` 的情况：本次不 revoke，故不阻塞；仅在将来满足“收口四条件”（§3.3）时才需要运维书面确认。
 3. `v_admission_group_map` 是否保留（内部复核用）；保留则按矩阵仅 service_role 可读。
