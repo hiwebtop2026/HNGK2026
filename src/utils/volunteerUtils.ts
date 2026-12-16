@@ -63,6 +63,12 @@ export interface VolunteerResult {
   trendValue: number;
   volatility: number;
   matchedMajors: MajorScore[];
+  /**
+   * 专业推荐的数据口径：
+   * - campus：按院校名（含校区）直接命中分专业数据
+   * - school：含校区校名查不到时回退母体校名命中的「校级数据」（不区分校区）
+   */
+  majorDataScope?: 'campus' | 'school';
   rankDiff: number | null;
   rankPercentage: number | null;
   candidateRank: number | null;
@@ -1154,6 +1160,20 @@ export function extractSchoolName(schoolName: string): string {
   return match ? match[1].trim() : schoolName.trim();
 }
 
+/**
+ * 去掉院校名结尾的括号后缀，得到母体校名：
+ * `电子科技大学(沙河校区)` → `电子科技大学`，`北京师范大学（珠海校区）` → `北京师范大学`。
+ *
+ * 背景：2026 投档表的 school_name 会带校区（如「电子科技大学(沙河校区)」），
+ * 而 major_scores 只有母体校名粒度，直接用含校区校名查分专业数据必然 0 行。
+ * 结尾的纯数字括号是专业组序号（如 `(01)`），这里一并剥掉；
+ * 没有可剥后缀时原样返回，调用方据此判断是否需要回退查询。
+ */
+export function toParentSchoolName(schoolName: string): string {
+  const stripped = schoolName.trim().replace(/(?:[（(][^（）()]*[）)])+$/, '').trim();
+  return stripped || schoolName.trim();
+}
+
 function getMajorAdmissionProbability(majorScore: number, baseScore: number, province: string = '海南'): number {
   const diff = baseScore - majorScore;
   const isHighScoreSystem = ['海南'].includes(province);
@@ -1262,7 +1282,22 @@ export async function filterSchoolsAsync(
   await Promise.all(results.map(async (result) => {
     try {
       const schoolName = extractSchoolName(result.name);
-      const allMajors = await majorScoreService.getBySchoolAndProvince(schoolName, province);
+      let allMajors = await majorScoreService.getBySchoolAndProvince(schoolName, province);
+      let majorDataScope: 'campus' | 'school' = 'campus';
+
+      // major_scores 只有母体校名粒度（如「电子科技大学」），而 2026 投档表把校区
+      // 写进了校名（如「电子科技大学(沙河校区)」）。含校区校名查 0 行时回退母体
+      // 校名再查一次，命中后按「校级数据」展示；母体校名也 0 行则保持原有空态。
+      if (allMajors.length === 0) {
+        const parentSchoolName = toParentSchoolName(schoolName);
+        if (parentSchoolName !== schoolName) {
+          const parentMajors = await majorScoreService.getBySchoolAndProvince(parentSchoolName, province);
+          if (parentMajors.length > 0) {
+            allMajors = parentMajors;
+            majorDataScope = 'school';
+          }
+        }
+      }
 
       const filteredMajors = allMajors.filter(major => {
         if (!major.min_score) return false;
@@ -1347,6 +1382,8 @@ export async function filterSchoolsAsync(
       const limitedMajors = uniqueMajors.slice(0, 6);
       
       result.matchedMajors = limitedMajors;
+      // 只有真正展示出来时才标注口径，避免空态下出现「校级数据」误导
+      result.majorDataScope = limitedMajors.length > 0 ? majorDataScope : 'campus';
       // 专业分差与专业推荐同源，均基于该专业组真实的专业分数
       const majorScores = limitedMajors
         .map(m => m.min_score)

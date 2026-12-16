@@ -7,6 +7,7 @@ import {
   calculateComprehensiveAdmissionProbability,
   convertScoreToEquivalent,
   getSmartTier,
+  toParentSchoolName,
 } from './volunteerUtils';
 import type { ScoreDistribution } from '../services/scoreDistributionService';
 import { calculateAdmissionProbability } from './trendAnalyzer';
@@ -318,5 +319,26 @@ describe('filterSchools', () => {
       return acc;
     }, {});
     Object.values(perSchool).forEach(count => expect(count).toBeLessThanOrEqual(2));
+  });
+});
+
+describe('toParentSchoolName', () => {
+  it('去掉结尾的校区括号，得到母体校名', () => {
+    expect(toParentSchoolName('电子科技大学(沙河校区)')).toBe('电子科技大学');
+  });
+
+  it('全角括号与非数字后缀同样处理', () => {
+    expect(toParentSchoolName('北京师范大学（珠海校区）')).toBe('北京师范大学');
+    expect(toParentSchoolName('中山大学(深圳校区)')).toBe('中山大学');
+  });
+
+  it('母体校名（无括号后缀）原样返回，便于调用方跳过回退查询', () => {
+    expect(toParentSchoolName('电子科技大学')).toBe('电子科技大学');
+    expect(toParentSchoolName('  北京大学  ')).toBe('北京大学');
+  });
+
+  it('结尾的专业组数字括号一并剥掉（校名已带组号时也能回退）', () => {
+    expect(toParentSchoolName('电子科技大学(沙河校区)(01)')).toBe('电子科技大学');
+    expect(toParentSchoolName('电子科技大学（01）')).toBe('电子科技大学');
   });
 });

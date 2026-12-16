@@ -528,6 +528,14 @@ export function ResultPage() {
                             <div className="flex items-center gap-2">
                               <GraduationCap className={`w-4 h-4 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />
                               <span className={`text-sm font-medium ${isDark ? 'text-blue-300' : 'text-blue-700'}`}>可报考专业推荐</span>
+                              {volunteer.majorDataScope === 'school' && (
+                                <span
+                                  title="该校区无独立分专业录取数据，以下专业按母体校名（校级）数据展示"
+                                  className={`text-xs px-1.5 py-0.5 rounded ${isDark ? 'bg-purple-500/20 text-purple-300' : 'bg-purple-100 text-purple-700'}`}
+                                >
+                                  校级数据
+                                </span>
+                              )}
                             </div>
                             <div className="flex items-center gap-2">
                               {volunteer.matchedMajors && volunteer.matchedMajors.length > 0 && (

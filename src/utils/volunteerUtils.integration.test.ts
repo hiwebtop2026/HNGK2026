@@ -279,3 +279,104 @@ describe('filterSchoolsAsync（假 Supabase 集成测试）', () => {
     });
   });
 });
+
+describe('R1a 校区校名回退母体校名（校级数据）', () => {
+  // 2026 投档表把校区写进校名，major_scores 只有母体校名粒度
+  const campusSchools = (): SchoolScore[] => [
+    schoolGroup('电子科技大学(沙河校区)(01)', 'e1', [610, 608, 606]),
+  ];
+
+  const majorQueryNames = () =>
+    majorCalls()
+      .map(call => call.ops.find(op => op.startsWith('ilike:school_name=')))
+      .filter((op): op is string => Boolean(op));
+
+  const runFilter = (schools: SchoolScore[]) =>
+    filterSchoolsAsync(schools, 600, 10, 0, 1, [], [], [], [], '稳妥', [], [], [], '海南');
+
+  it('含校区校名查 0 行时回退母体校名命中，并标注校级数据', async () => {
+    h.tables.major_scores = [
+      majorRow('电子科技大学', '计算机科学与技术', '(01)', 610),
+      majorRow('电子科技大学', '软件工程', '(01)', 605),
+    ];
+
+    const results = await runFilter(campusSchools());
+
+    expect(results).toHaveLength(1);
+    expect(results[0].majorDataScope).toBe('school');
+    expect(results[0].matchedMajors.length).toBeGreaterThan(0);
+    expect(results[0].matchedMajors.every(m => m.school_name === '电子科技大学')).toBe(true);
+    // 先查含校区校名，0 行后再查母体校名
+    expect(majorQueryNames()).toEqual([
+      'ilike:school_name=%电子科技大学(沙河校区)%',
+      'ilike:school_name=%电子科技大学%',
+    ]);
+  });
+
+  it('母体校名也 0 行时保持原有空态，不伪造数据', async () => {
+    h.tables.major_scores = [];
+
+    const results = await runFilter(campusSchools());
+
+    expect(results[0].matchedMajors).toEqual([]);
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].warnings.some(w => w.includes('该院校暂无分专业录取数据'))).toBe(true);
+    expect(majorQueryNames()).toEqual([
+      'ilike:school_name=%电子科技大学(沙河校区)%',
+      'ilike:school_name=%电子科技大学%',
+    ]);
+  });
+
+  it('母体校名本身不受影响：只查一次且不标注校级数据', async () => {
+    h.tables.major_scores = [
+      majorRow('电子科技大学', '计算机科学与技术', '(01)', 610),
+      majorRow('电子科技大学', '软件工程', '(01)', 605),
+    ];
+
+    const results = await runFilter([schoolGroup('电子科技大学(01)', 'e0', [610, 608, 606])]);
+
+    expect(results[0].majorDataScope).toBe('campus');
+    expect(results[0].matchedMajors.length).toBeGreaterThan(0);
+    expect(majorQueryNames()).toEqual(['ilike:school_name=%电子科技大学%']);
+  });
+
+  it('全角括号校区后缀同样回退（北京师范大学（珠海校区））', async () => {
+    h.tables.major_scores = [majorRow('北京师范大学', '教育学', '(01)', 600)];
+
+    const results = await runFilter([schoolGroup('北京师范大学（珠海校区）(01)', 'b1', [600, 598, 596])]);
+
+    expect(results[0].majorDataScope).toBe('school');
+    expect(results[0].matchedMajors.map(m => m.school_name)).toEqual(['北京师范大学']);
+    expect(majorQueryNames()).toEqual([
+      'ilike:school_name=%北京师范大学（珠海校区）%',
+      'ilike:school_name=%北京师范大学%',
+    ]);
+  });
+
+  it('回退结果仍按同名收敛，不把医学部数据挂到母体校名下（保留 #30 行为）', async () => {
+    h.tables.major_scores = [
+      majorRow('电子科技大学', '计算机科学与技术', '(01)', 610),
+      majorRow('电子科技大学医学院', '临床医学', '(01)', 660),
+    ];
+
+    const results = await runFilter(campusSchools());
+
+    expect(results[0].majorDataScope).toBe('school');
+    expect(results[0].matchedMajors.length).toBeGreaterThan(0);
+    expect(results[0].matchedMajors.every(m => m.school_name === '电子科技大学')).toBe(true);
+  });
+
+  it('回退不改变 refScore 聚合（有/无专业数据结果一致）', async () => {
+    h.tables.major_scores = [majorRow('电子科技大学', '计算机科学与技术', '(01)', 610)];
+    const withMajorData = await runFilter(campusSchools());
+
+    // 清空专业数据与缓存后重跑，确认投档线聚合结果不受专业回退影响
+    h.tables.major_scores = [];
+    cacheService.clear();
+    localStorage.clear();
+    const withoutMajorData = await runFilter(campusSchools());
+
+    expect(withMajorData[0].refScore).toBe(withoutMajorData[0].refScore);
+    expect(withMajorData[0].scoreAboveBatch).toBe(withoutMajorData[0].scoreAboveBatch);
+  });
+});
