@@ -1,8 +1,8 @@
-# 离线映射报告：投档线 2023–2026 × 专业分 2023–2025（v6）
+# 离线映射报告：投档线 2023–2026 × 专业分 2023–2025（v7）
 
 > **只读声明**：本报告全部数据来自 anon(publishable) key 对 PostgREST 的 **GET 只读查询**（2026-12-16 快照，admission 10,911 行 / 其中本科批海南有分数 10,808 行；major 17,575 行），未使用 `service_role`、未写库、未改仓库业务代码、未改 RLS。
 > **验证 SQL**：[verify_group_mapping.sql](file:///workspace/HNGK2026-q60alo43/data-governance/sql/verify_group_mapping.sql)（单条只读 SELECT，SQL Editor 可直接跑；选科编码已统一为 canonical 数字码）。
-> **配套**：[audit-l1-mapping-2026-12-16.md](./audit-l1-mapping-2026-12-16.md)（L1 staging + 精度门）；[plan-best-match.md](./plan-best-match.md)（最佳匹配方案）。
+> **配套**：[audit-l1-mapping-2026-12-16.md](./audit-l1-mapping-2026-12-16.md)（L1 staging + 精度门）；[plan-best-match.md](./major-scores-best-match-plan.md)（最佳匹配方案）。
 
 ---
 
@@ -179,6 +179,8 @@
 | 合计 | **703** |
 
 632 组逐组判定：认领 **268**、`unresolved` **362**、`unmapped` **2**（阈值 ±20）。362 的构成：**62 组无候选 + 210 组唯一候选但分差>20 + 90 组 1:1 冲突**。
+
+> 全表 `cand_n=0` 共 **67 = 62（unresolved 无候选）+ 5（`renumbered_year` 隔年认领，由 2023/2024 认领）**；旧口径 67/295 与本版 62/300 的差异即这 5 行，与 80+ 分带无关。
 
 评审口径 67/295 与本机 62/210/90 **是同一批 5 行**：这 5 组属**隔年认领**——北京语言大学 10→5（2024，差 13）、南京理工大学 6→5（2024，差 8）、南京审计大学 4→2（2024，差 5）、仲恺农业工程学院 4→3（2023，差 6）、陇东学院 4→3（2023，差 1）。它们 2025 无同选科组，故 `cand_n=0`：评审口径把它算进“无候选”（67），本机口径已把它算进“认领”（268），因此 **67→62、295→300 只是这 5 行的归属差异**，与组号分带无关。
 明细：`audit-602-reclass-v5.csv`、`unmapped-groups-2026-v5.csv`、`appendix-unmapped-groups-raw.md`。
