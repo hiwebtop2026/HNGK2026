@@ -69,9 +69,14 @@ psql "$PGURL" -X -At -c "select pg_get_userbyid(nspowner) from pg_namespace wher
 psql "$PGURL" -X -At -c "select has_schema_privilege(current_user,'public','CREATE WITH GRANT OPTION')" \
  | tee "$EVID/06-Q2-can-grant.txt"
 
+# Q4 换身份能力（执行身份为 postgres 且 rolsuper=f 时必须查：步 8 依赖 SET ROLE anon）
+psql "$PGURL" -X -At -c "select pg_has_role(current_user,'anon','SET') as can_set_anon,
+       pg_has_role(current_user,'authenticated','SET') as can_set_auth" | tee "$EVID/08-Q4-set-anon.txt"
+# 门禁：can_set_anon 必须 t（f -> 步 8 会 42501，先报架构师，勿开窗）
+
 # P4 PostgREST 可达（预期 200；记 http 与时间）
 : "${SUPABASE_URL:?FAIL-CLOSED: SUPABASE_URL 未设置}"; : "${SUPABASE_ANON_KEY:?FAIL-CLOSED: SUPABASE_ANON_KEY 未设置}"
-curl -sS -o /dev/null -w 'http=%{http_code} t=%{time_total}s at=%{time_total}\n' -m 10 \
+curl -sS -o /dev/null -w 'http=%{http_code} t=%{time_total}s\n' -m 10 \
   -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
   "$SUPABASE_URL/rest/v1/admission_scores?select=id&limit=1" \
   | sed "s/^/$(date -Iseconds) /" | tee "$EVID/07-P4-postgrest.txt"
