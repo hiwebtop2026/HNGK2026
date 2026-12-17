@@ -325,30 +325,67 @@ Run-Sql "GRANT SELECT ON public.v_admission_scores_with_uid TO anon, authenticat
 # ---------- 步 6 刷 cache + 生产现场轮询（60s 内必须 200） ----------
 Run-Sql "NOTIFY pgrst, 'reload schema';" "31-step6-notify"
 Write-Host '硬约束 8：生产现场轮询必须留 HTTP + 时间戳证据；本地 visible=t 不作证据' -ForegroundColor Yellow
+
+# 步 6 备用：PS 等价轮询（架构师 2026-12-17 认可，须同时满足下列 6 条）
+#   1) URL 精确、头只带 apikey 与 Authorization: Bearer <anon>；不用 select=*，不打生产页面
+#   2) 每轮记录 attempt / ISO 时间 / HTTP 码 / 响应体前 200 字符；5.1 的 4xx-5xx 异常在 catch 取真实码与体
+#   3) 1s 间隔、上限 60 次（60s）、首次 200 即停；60 次仍非 200 -> 步 6 失败（R5），不得进步 7
+#   4) 200 之外还须校验 JSON 数组且长度 >= 1；HTML/登录页一律失败
+#   5) 输出写 06-onsite-<timestamp>.txt；不回显 anon key；脚本不入签字包，作为 06 附件归档
+function Invoke-Step6Poll([string]$url, [hashtable]$headers, [string]$logPath) {
+    for ($i = 1; $i -le 60; $i++) {
+        $code = -1; $body = ''
+        try {
+            $r = Invoke-WebRequest -Uri $url -Headers $headers -UseBasicParsing -TimeoutSec 10 -Method GET
+            $code = [int]$r.StatusCode
+            $body = [string]$r.Content
+        } catch {
+            # PS 5.1 对 4xx/5xx 抛异常：必须取真实状态码与响应体，既不当 0 也不当成功
+            if ($_.Exception.Response) {
+                $code = [int]$_.Exception.Response.StatusCode
+                try {
+                    $s = $_.Exception.Response.GetResponseStream()
+                    if ($s) { $sr = New-Object System.IO.StreamReader($s); $body = $sr.ReadToEnd(); $sr.Close() }
+                } catch { $body = '<body-unreadable>' }
+            } else {
+                $code = -1   # 网络层失败（DNS/超时）：明确记 -1
+            }
+        }
+        $snip = $(if ($body.Length -gt 200) { $body.Substring(0,200) } else { $body }) -replace "`r?`n", ' '
+        $line = ('attempt={0} time={1} http={2} body={3}' -f $i, (Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'), $code, $snip)
+        Add-Content -Path $logPath -Value $line -Encoding utf8
+        Write-Host $line
+        if ($code -eq 200) {
+            $t = $body.Trim()
+            if (-not $t.StartsWith('[')) { Write-Host 'FAIL: 200 但响应不是 JSON 数组（疑似 HTML/登录页）' -ForegroundColor Red; return $false }
+            try { $obj = $t | ConvertFrom-Json } catch { Write-Host 'FAIL: 200 但响应不是合法 JSON' -ForegroundColor Red; return $false }
+            $cnt = $(if ($obj -is [System.Array]) { $obj.Count } else { 1 })   # 5.1 会解包单元素数组
+            if ($cnt -lt 1) { Write-Host 'FAIL: JSON 数组长度为 0' -ForegroundColor Red; return $false }
+            Write-Host ('PASS: JSON 数组长度=' + $cnt) -ForegroundColor Green
+            return $true
+        }
+        if ($i -lt 60) { Start-Sleep -Seconds 1 }
+    }
+    return $false
+}
+
 $pollUrl = ($env:SUPABASE_URL.TrimEnd('/')) + '/rest/v1/v_admission_scores_with_uid?select=id&limit=1'
-$pollLog = Join-Path $Evid ('32-step6-poll-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$hdr6    = @{ apikey = $env:SUPABASE_ANON_KEY; Authorization = ('Bearer ' + $env:SUPABASE_ANON_KEY) }
+$pollLog = Join-Path $Evid ('06-onsite-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 if (Get-Command bash -ErrorAction SilentlyContinue) {
-    # 有 Git Bash：优先跑官方脚本（符合硬约束 8）。
-    # SUPABASE_* 已在会话环境变量中，Git Bash 会继承，故不出现在命令行参数里（避免泄漏到进程参数）。
+    # 有 Git Bash：跑官方脚本（严格符合硬约束 8）。
+    # SUPABASE_* 已在会话环境变量中，Git Bash 继承，故不出现在命令行参数里（避免泄漏到进程参数）。
     & bash -lc ("timeout 120 '" + ((Join-Path $Pkt 'repro\step6-onsite-poll.sh') -replace '\\','/') + "'") 2>&1 |
         Out-File -FilePath $pollLog -Encoding utf8
     Get-Content $pollLog | Write-Host
-    if ($LASTEXITCODE -ne 0) { Fail '步 6 轮询未在 60s 内到 200（R5），按 §2 回滚' }
+    if ($LASTEXITCODE -ne 0) { Fail '步 6 轮询未在 60s 内到 200（R5），按 §2 回滚，不得进步 7' }
 } else {
-    # 无 bash：用等价轮询（1s 间隔、上限 60s、记录 http+时间），回执须注明「以 PS 等价轮询替代」
-    Write-Host '未检测到 bash：改用等价轮询；回执须注明「以 PS 等价轮询替代 step6-onsite-poll.sh，待架构师认可」' -ForegroundColor Yellow
-    $deadline = (Get-Date).AddSeconds(60); $ready = $false
-    while ((Get-Date) -lt $deadline) {
-        $c0 = Get-HttpCode $pollUrl $p4hdr
-        $ln = ('{0} http={1}' -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'), $c0)
-        Add-Content -Path $pollLog -Value $ln -Encoding utf8
-        Write-Host $ln
-        if ($c0 -eq 200) { $ready = $true; break }
-        Start-Sleep -Seconds 1
+    Write-Host '未检测到 bash：使用 PS 等价轮询（架构师 2026-12-17 已认可，回执与 06 须注明替代关系）' -ForegroundColor Yellow
+    if (-not (Invoke-Step6Poll $pollUrl $hdr6 $pollLog)) {
+        Fail '步 6 轮询失败（R5）：60 次内未拿到合法 200 JSON 数组，按 §2 回滚，不得进步 7'
     }
-    if (-not $ready) { Fail '步 6 轮询 60s 未到 200（R5），按 §2 回滚' }
 }
-Write-Host 'PASS: SCHEMA CACHE READY（记下首次 200 的时间戳）' -ForegroundColor Green
+Write-Host ('PASS: SCHEMA CACHE READY；轮询证据 -> ' + $pollLog) -ForegroundColor Green
 
 # ---------- 步 7 换身份验行数（ROLLBACK） ----------
 $step7 = @'
