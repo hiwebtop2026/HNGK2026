@@ -38,6 +38,17 @@ function Guard {
         throw 'L1-STOP: psql 缺失'
     }
 }
+# 断言：证据文件里必须出现指定片段，否则 STOP（防止「行数对但身份没切过去」的假通过）
+function Assert-Log([string]$logPath, [string]$needle, [string]$desc) {
+    if (-not $logPath) { Fail ('断言失败：' + $desc + '（无证据文件路径）') }
+    if (-not (Test-Path -LiteralPath $logPath)) { Fail ('断言失败：' + $desc + '（证据文件缺失 ' + $logPath + '）') }
+    $t = Get-Content -LiteralPath $logPath -Raw
+    if ($t -notmatch [regex]::Escape($needle)) {
+        Write-Host ('  期望片段: ' + $needle) -ForegroundColor Red
+        Fail ('断言失败：' + $desc + '，不得继续后续步骤')
+    }
+    Write-Host ('ASSERT OK: ' + $desc) -ForegroundColor Green
+}
 # 执行 SQL 文本（经 stdin，等价 psql -f -）；只执行一次，输出同时落证据与屏幕
 function Run-Sql([string]$sql, [string]$tag) {
     Guard
@@ -48,6 +59,7 @@ function Run-Sql([string]$sql, [string]$tag) {
     Write-Host $text
     if ($rc -ne 0) { Fail ('psql 退出码 {0}（{1}），按 R 处理' -f $rc, $tag) }
     Write-Host ('PASS: ' + $tag + ' -> ' + $out) -ForegroundColor Green
+    return $out
 }
 # 执行 SQL 文件（只执行一次，输出同时落证据与屏幕）
 function Run-SqlFile([string]$path, [string]$tag) {
@@ -60,6 +72,7 @@ function Run-SqlFile([string]$path, [string]$tag) {
     Write-Host $text
     if ($rc -ne 0) { Fail ('psql 退出码 {0}（{1}），按 R 处理' -f $rc, $tag) }
     Write-Host ('PASS: ' + $tag + ' -> ' + $out) -ForegroundColor Green
+    return $out
 }
 # 写 SQL 文件（UTF-8 无 BOM，避免 psql 读到 BOM）
 function Write-SqlFile([string]$path, [string]$text) {
@@ -75,7 +88,7 @@ function Get-HttpCode([string]$url, [hashtable]$headers) {
         return -1
     }
 }
-Write-Host '已加载：Fail / Guard / Run-Sql / Run-SqlFile / Write-SqlFile / Get-HttpCode' -ForegroundColor Cyan
+Write-Host '已加载：Fail / Guard / Assert-Log / Run-Sql / Run-SqlFile / Write-SqlFile / Get-HttpCode' -ForegroundColor Cyan
 
 # 0.2 工作目录与证据目录
 #   Windows 下请把这两个路径换成你能访问的实际路径（映射盘 / UNC / 复制到本机均可）
@@ -176,6 +189,10 @@ Write-Host '门禁：P1 必须恰好 10911 / 2958；P2/P3/Q2 只记录；Q2 若�
 
 # ---------- 步 1 建角色（22:00） ----------
 Run-Sql "CREATE ROLE agm_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;" "10-step1-role"
+# 硬断言（架构师 2026-12-17）：建完立即验 agm_reader 不得有 BYPASSRLS；为 t 即停
+$log1 = Run-Sql "SELECT 'ASSERT_bypassrls=' || rolbypassrls AS chk
+FROM pg_roles WHERE rolname = 'agm_reader';" "10b-step1-bypassrls"
+Assert-Log $log1 'ASSERT_bypassrls=f' '步1：agm_reader 的 rolbypassrls 必须为 f（t 即停，不得进入 2.3）'
 
 # ---------- 步 2 schema USAGE + 投档表 SELECT；2.1 记录开关；2.2 建策略 ----------
 Run-Sql "GRANT USAGE ON SCHEMA public TO agm_reader;
@@ -388,9 +405,17 @@ if (Get-Command bash -ErrorAction SilentlyContinue) {
 Write-Host ('PASS: SCHEMA CACHE READY；轮询证据 -> ' + $pollLog) -ForegroundColor Green
 
 # ---------- 步 7 换身份验行数（ROLLBACK） ----------
+# 硬断言（架构师 2026-12-17）：执行身份 postgres 且 rolbypassrls=t，
+# 若 SET LOCAL ROLE 未真正生效，会话仍是 postgres，会直接读到 10911 造成假通过。
+# 故切换后必须回显 current_user 且必须等于 agm_reader，并确认 agm_reader 本身无 BYPASSRLS。
 $step7 = @'
+SELECT 'ASSERT_bypassrls=' || rolbypassrls AS chk
+FROM pg_roles WHERE rolname = 'agm_reader';
 BEGIN;
 SET LOCAL ROLE agm_reader;
+SELECT 'ASSERT_current_user=' || current_user || ' session_user=' || session_user AS ident;
+SELECT 'ASSERT_bypassrls_in_tx=' || rolbypassrls AS chk2
+FROM pg_roles WHERE rolname = 'agm_reader';
 SELECT count(*) FROM public.v_admission_scores_with_uid;
 SELECT count(*) FROM public.v_admission_scores_with_uid WHERE year = 2026;
 SELECT id, created_at, updated_at
@@ -398,8 +423,10 @@ SELECT id, created_at, updated_at
 ROLLBACK;
 '@
 Write-SqlFile (Join-Path $Evid 'sql\step7.sql') $step7
-Run-SqlFile (Join-Path $Evid 'sql\step7.sql') "33-step7-counts"
-Write-Host '门禁：10911 / 2958 / 1 行；0 行或 42501 -> R2 回滚' -ForegroundColor Yellow
+$log7 = Run-SqlFile (Join-Path $Evid 'sql\step7.sql') "33-step7-counts"
+Assert-Log $log7 'ASSERT_current_user=agm_reader' '步7：SET LOCAL ROLE 必须真正生效（current_user=agm_reader）'
+Assert-Log $log7 'ASSERT_bypassrls=f' '步7：agm_reader 自身 rolbypassrls 必须为 f'
+Write-Host '门禁：10911 / 2958 / 1 行；身份断言未过或 0 行或 42501 -> R2 回滚' -ForegroundColor Yellow
 
 # ---------- 步 8 模拟 loader（只读） ----------
 $step8 = @'
@@ -422,7 +449,17 @@ Write-Host '门禁：两查询成功、第二查询 500 行；400（缺 id 列�
 #   任一未成立 -> 本窗口只完成 L1，PR 顺延下窗口。
 
 # ---------- 步 9 预检复核 ----------
-Run-Sql "SELECT year, count(*) FROM public.v_admission_scores_with_uid GROUP BY 1 ORDER BY 1;
+# 硬断言（架构师 2026-12-17）：步 9 也要有一次「换身份生效」证据，避免用 postgres 会话的读数冒充
+$log9a = Run-Sql "BEGIN;
+SET LOCAL ROLE agm_reader;
+SELECT 'ASSERT_current_user=' || current_user || ' session_user=' || session_user AS ident;
+SELECT 'ASSERT_bypassrls_in_tx=' || rolbypassrls AS chk
+FROM pg_roles WHERE rolname = 'agm_reader';
+ROLLBACK;" "35-step9-role-assert"
+Assert-Log $log9a 'ASSERT_current_user=agm_reader' '步9：换身份必须生效（current_user=agm_reader）'
+Assert-Log $log9a 'ASSERT_bypassrls_in_tx=f' '步9：agm_reader 无 BYPASSRLS（为 t 则步 7/9 行数不可作 RLS 证据，按 R 报）'
+
+$log9 = Run-Sql "SELECT year, count(*) FROM public.v_admission_scores_with_uid GROUP BY 1 ORDER BY 1;
 SELECT count(*) FILTER (WHERE group_uid IS NOT NULL) AS nonnull,
        count(*) FILTER (WHERE group_uid IS NULL)     AS nulls
 FROM public.v_admission_scores_with_uid WHERE year = 2026;
@@ -431,7 +468,7 @@ GROUP BY 1,2 HAVING count(*) > 1;
 SELECT count(*) AS total,
        count(*) FILTER (WHERE created_at IS NULL) AS ca_nulls,
        count(*) FILTER (WHERE updated_at IS NULL) AS ua_nulls
-FROM public.v_admission_scores_with_uid;" "35-step9-verify"
+FROM public.v_admission_scores_with_uid;" "36-step9-verify"
 Write-Host '门禁：2966/2422/2565/2958；2958/0；6 行(2023)；total=10911，ca/ua 按步 27 的 attnotnull 口径' -ForegroundColor Yellow
 
 # ---------- 步 10 restore -> REVOKE -> 恢复 -> diff ----------
@@ -510,6 +547,8 @@ Write-Host '已清理会话内凭据变量（Windows 无 shred；如落过临时
 # · 窗口结束回执模板：
 #     步N | 实际时间 | 输出摘要 | 门禁 通过/不通过
 #     10,911 / 2,958：____ / ____
+#     身份断言：步1 bypassrls=f=____；步7 current_user=____（须 agm_reader）+ bypassrls=____（须 f）；
+#              步9 current_user=____（须 agm_reader）+ bypassrls=____（须 f）
 #     owner=____  CREATE=____  17 列=是/否
 #     ACL：diff 为空=是/否；restore sha256=____
 #     线上 200 / 6 页：____
@@ -568,3 +607,8 @@ COMMIT;
 #      SELECT relname FROM pg_class WHERE relname IN ('v_admission_scores_with_uid','v_admission_group_map');
 # 4) 记录 R 编号、时间、输出，落 $Evid；报架构师。
 #    superuser 场景 4.5 段若提示 membership 不存在属 warning，不中断，记入回执。
+# 5) DROP ROLE 若因 CREATEROLE 版本差异失败（如 permission denied / must be able to SET ROLE /
+#    must have CREATEROLE privilege），按 R 停并报架构师：不得强删，不得直接改 pg_authid，
+#    不得换超级用户兜底；保留现场输出作为证据。
+# 6) 回滚后同样验一次身份断言以确认收口：current_user 应回到 postgres，且
+#    SELECT rolname FROM pg_roles WHERE rolname='agm_reader'; 应为空。
