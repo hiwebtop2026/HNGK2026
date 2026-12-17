@@ -1,0 +1,264 @@
+L1 窗口 B 套 · 用户本机 psql 执行口令清单
+窗口：2026-12-18（周五）22:00–23:30（北京）　　模式：B（用户本机执行 / 我口令指挥 / 助理旁复核 / 证据用户回传）
+签字包：FINAL-RUNBOOK.md 34508921…2eea ＋ SHA256SUMS d6d76c42…94ee5（5/5）——本清单不替代执行单，SQL 以执行单为唯一文本源。
+
+铁律
+1. 只跑本清单列出的命令；每条命令我念、你执行、你回传输出；不确定就停，问清楚再动。
+2. 不回显、不截图、不粘贴连接串/口令/key。输出里出现值 → 用 <redacted> 替换后再回传。
+3. 任何 `STOP` / `42501` / 预期不符 → 立即停，报我，按第 6 节回滚，不自行补救。
+4. 22:00 前不执行任何 DDL；21:40 段全部只读。
+5. 证据一律落本机 `$EVID`，按本文约定命名，窗口结束整目录回传。
+
+------------------------------------------------------------------
+0. 环境准备（21:35，只读）
+------------------------------------------------------------------
+# 0.1 关历史、设工作目录与证据目录
+set +o history
+PKT=/trae/shared/agv2_8717c75ad9185e495b2cbd16078dd212706859a7/l1-rollout-2026-12-18
+CSV=/trae/shared/agv2_8717c75ad9185e495b2cbd16078dd212706859a7/major-scores-mapping-2026-12-16-v7/group-uid-map-v5.csv
+EVID="$PWD/l1-window-2026-12-18"; mkdir -p "$EVID/sql"; echo "EVID=$EVID"
+
+# 0.2 注入（由你操作，勿在本终端外复制）
+export PGURL='postgresql://...?sslmode=require'      # 你的服务端连接串
+export SUPABASE_URL='https://<ref>.supabase.co'      # 结尾不要带 /
+export SUPABASE_ANON_KEY='<anon key>'
+printf 'PGURL len=%s\n' "${#PGURL}"                   # 只验长度，不回显值
+
+# 0.3 fail-closed 守卫（以下每条命令执行前都应通过；缺失即退出）
+: "${PGURL:?FAIL-CLOSED: PGURL 未设置，停止}"
+psql --version                                        # 必须 >= 15（需 \copy）
+
+# 0.4 签字包自检（只读，确认现场用的是签字版）
+cd "$PKT" && sha256sum -c SHA256SUMS | tee "$EVID/00-sha256sum-c.txt"     # 预期 5 行 OK
+sha256sum FINAL-RUNBOOK.md SHA256SUMS | tee -a "$EVID/00-sha256sum-c.txt" # 比对 34508921…/d6d76c42…
+cd - >/dev/null
+
+------------------------------------------------------------------
+1. 21:40 Q3-lite（只读，DDL 之前）
+------------------------------------------------------------------
+psql "$PGURL" -X -v ON_ERROR_STOP=1 -At -c "select current_user,
+       (select rolsuper from pg_roles where rolname=current_user) as rolsuper,
+       to_regrole('agm_reader')::text as agm_reader_exists" \
+ | tee "$EVID/01-q3lite-$(date +%H%M%S).txt"
+
+门禁：
+· 第三列必须【空】（NULL）。非空 → STOP：角色已存在，步 1 会失败，按 R 停并报，不 DDL。
+· 记录 current_user 与该行输出（06 第一节 [2][3] 回填用）。
+· 顺带记 rolsuper：若为 t，则 22:00 的 2.3 直接跳过补授权。
+
+------------------------------------------------------------------
+2. 21:45 只读预检 P1–P4 + Q2
+------------------------------------------------------------------
+# P1 行数基线（预期 10911 / 2958；不符 → 顺延，不 DDL）
+psql "$PGURL" -X -At -c "select (select count(*) from public.admission_scores) as adm,
+       (select count(*) from public.admission_scores where year=2026) as y2026" \
+ | tee "$EVID/02-P1-rows.txt"
+
+# P2 RLS 开关与属主（只记录，本批不改 admission_scores 开关）
+psql "$PGURL" -X -At -c "select c.relname, c.relrowsecurity, c.relforcerowsecurity,
+       pg_get_userbyid(c.relowner) as owner from pg_class c join pg_namespace n on n.oid=c.relnamespace
+       where n.nspname='public' and c.relname='admission_scores'" | tee "$EVID/03-P2-rls.txt"
+
+# P3 anon 现状（预期 t）
+psql "$PGURL" -X -At -c "select has_table_privilege('anon','public.admission_scores','SELECT')" \
+ | tee "$EVID/04-P3-anon.txt"
+
+# Q2 步 2 / 步 4 授权能力（属主 + CREATE WITH GRANT OPTION）
+psql "$PGURL" -X -At -c "select pg_get_userbyid(nspowner) from pg_namespace where nspname='public'" \
+ | tee "$EVID/05-Q2-schema-owner.txt"
+psql "$PGURL" -X -At -c "select has_schema_privilege(current_user,'public','CREATE WITH GRANT OPTION')" \
+ | tee "$EVID/06-Q2-can-grant.txt"
+
+# P4 PostgREST 可达（预期 200；记 http 与时间）
+: "${SUPABASE_URL:?FAIL-CLOSED: SUPABASE_URL 未设置}"; : "${SUPABASE_ANON_KEY:?FAIL-CLOSED: SUPABASE_ANON_KEY 未设置}"
+curl -sS -o /dev/null -w 'http=%{http_code} t=%{time_total}s at=%{time_total}\n' -m 10 \
+  -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+  "$SUPABASE_URL/rest/v1/admission_scores?select=id&limit=1" \
+  | sed "s/^/$(date -Iseconds) /" | tee "$EVID/07-P4-postgrest.txt"
+
+门禁：P1 必须恰好 10911 / 2958；不符 → 停并报（窗口顺延）。P2/P3/Q2 只记录。
+(Q2 若 schema 属主不是执行角色且 CREATE WITH GRANT OPTION=f → 预警：步 2/步 4 可能 42501，报我。)
+
+------------------------------------------------------------------
+3. 22:00 十步（每步：存 SQL → 执行 → 对照门禁 → 落证据）
+------------------------------------------------------------------
+通用写法：把该步 SQL 存为 "$EVID/sql/stepN.sql"，再
+  psql "$PGURL" -X -v ON_ERROR_STOP=1 -f "$EVID/sql/stepN.sql" | tee "$EVID/NN-stepN-$(date +%H%M%S).txt"
+
+【步 1】建角色（22:00）
+  CREATE ROLE agm_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+  预期：CREATE ROLE。失败（已存在且 rolsuper/rolbypassrls 任一 true）→ 停报。
+
+【步 2】schema USAGE + 投档表 SELECT；2.1 记录开关；2.2 建策略
+  2.2 先查同名策略：预期 0 行；已有 → 停报，不得覆盖/删除。
+  预期：两条 GRANT + CREATE POLICY；42501 → 回滚。
+
+【2.3】执行身份判定（v11 条件步；建角色后、步 4 前）
+  SELECT current_user,
+         (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS rolsuper,
+         pg_has_role(current_user,'agm_reader','SET') AS can_set;
+  门禁：rolsuper=t 或 can_set=t → 跳过补授权，进步 3。
+        都 f → 执行：
+          DO $$ BEGIN EXECUTE format('GRANT agm_reader TO %I', current_user); END $$;
+        重跑同一查询：can_set=t 才继续；仍 f → STOP，回滚、报我。
+  兜底：若报 22023（不认 'SET'）→ 改用实测：
+        BEGIN; SET LOCAL ROLE agm_reader; RESET ROLE; ROLLBACK;   成功即通过；42501 先补授权再重测。
+
+【步 3】新建映射表 + RLS + 装载 10,374 行 + 补授权（本窗口唯一数据写入）
+  3.0  SELECT to_regclass('public.admission_group_map');           预期 NULL；非 NULL → STOP
+  3.1  CREATE TABLE（按执行单 3.1 的 17 列 + PRIMARY KEY (year, group_code) 原样）
+  3.2  ALTER TABLE ... ENABLE ROW LEVEL SECURITY; 查同名策略 0 行；CREATE POLICY agm_reader_select
+  3.3  sha256sum "$CSV"   → 必须 564804565b8cea2fa519292744ce3d296644c3009e6892b477b28fb0184cc52d
+  3.4  事务内 \copy（必须 psql，不能用 SQL Editor）：
+         cat > "$EVID/sql/step3.sql" <<SQL
+         \set ON_ERROR_STOP on
+         BEGIN;
+         \copy public.admission_group_map (year, group_code, school_name, school_base, campus, group_no, subject_rule_raw, subject_code, group_uid, uid_status, anchor_group_no, anchor_year, name_jaccard, score_diff, evidence, plan_count, plan_count_source) FROM '$CSV' CSV HEADER
+         COMMIT;
+         SQL
+         psql "$PGURL" -X -v ON_ERROR_STOP=1 -f "$EVID/sql/step3.sql" | tee "$EVID/12-step3-copy.txt"
+         → 预期 COPY 10374
+  3.5  GRANT SELECT ON TABLE public.admission_group_map TO agm_reader;
+  3.6  校验：map_rows=10374、unresolved=939、reader_map=t、relrowsecurity=t、策略仅 agm_reader_select
+  失败动作（R1）：DROP TABLE public.admission_group_map;  然后停，不进步 4。
+  证据：10-step3-csv-sha.txt / 11-step3-ddl.txt / 12-step3-copy.txt / 13-step3-verify.txt
+
+【步 3.5 之后 · 正文外硬前置】基表两列检查（必须在步 4 的 BEGIN 之前）
+  SELECT attname, attnotnull
+  FROM pg_attribute
+  WHERE attrelid='public.admission_scores'::regclass
+    AND attnum > 0 AND NOT attisdropped
+    AND attname IN ('created_at','updated_at');
+  门禁：必须【2 行】；0/1 行 → STOP，按 R 报，不建视图。
+  证据：14-premap-columns-$(date +%H%M%S).txt（变更单标注「v11 正文外前置检查」）
+
+【步 4】单事务建两个视图
+  按执行单步 4 原样（BEGIN; GRANT CREATE ...; SET LOCAL ROLE agm_reader; 两个 CREATE VIEW; RESET ROLE; REVOKE CREATE ...; COMMIT;）
+  注意：v11 视图必须是
+        CREATE VIEW public.v_admission_scores_with_uid
+        WITH (security_barrier = true, security_invoker = false) AS
+        SELECT ..., a.created_at, a.updated_at, m.group_uid, m.uid_status ...
+  校验（执行单步 4 的三段查询）：owner=agm_reader、reader_create=f、reloptions 含 security_barrier=true
+        且不含 security_invoker=true、视图 17 列。
+  失败（owner 不符/CREATE=t/缺 security_barrier/列缺失/事务中断）→ 回滚。
+  证据：15-step4-ddl.txt / 16-step4-verify.txt
+
+【步 5】GRANT SELECT ON public.v_admission_scores_with_uid TO anon, authenticated;   （内部视图不授）
+
+【步 6】NOTIFY pgrst, 'reload schema';  然后生产现场轮询（60s 内必须 200）
+  timeout 120 bash "$PKT/repro/step6-onsite-poll.sh" | tee "$EVID/19-step6-poll-$(date +%Y%m%d-%H%M%S).txt"
+  预期：404 PGRST205 → 200 / SCHEMA CACHE READY。60s 未 200 → R5 回滚。
+  注意：本地 visible=t 不作证据；只认线上 HTTP + 时间戳。
+
+【步 7】换身份验行数（ROLLBACK）
+  BEGIN; SET LOCAL ROLE agm_reader;
+  SELECT count(*) FROM public.v_admission_scores_with_uid;                    -- 必须 10911
+  SELECT count(*) FROM public.v_admission_scores_with_uid WHERE year=2026;    -- 必须 2958
+  SELECT id, created_at, updated_at FROM public.v_admission_scores_with_uid ORDER BY id LIMIT 1;  -- 1 行
+  ROLLBACK;
+  不符（0 行 / 42501 / 数值不同）→ R2 回滚。证据：20-step7.txt
+
+【步 8】模拟 loader（只读）
+  BEGIN; SET LOCAL ROLE anon;
+  SELECT count(*) FROM public.v_admission_scores_with_uid WHERE province='海南' AND year=2026;  -- >0
+  SELECT id, year, group_code, group_uid, uid_status FROM public.v_admission_scores_with_uid ORDER BY id LIMIT 500; -- 500 行
+  COMMIT;
+  400（缺 id 列）/42501 → R6 回滚。
+  ★ 步 8 四条合并前置（逐项勾选后才允许合 loader PR #37）：
+    [ ] 视图已上线：步 6 轮询拿到 200
+    [ ] 步 7 计数：10,911 / 2026 2,958
+    [ ] 视图列：id + 业务列 + created_at/updated_at + group_uid/uid_status（17 列）
+    [ ] 两项 P1：created_at/updated_at 已补、security_barrier=true 已生效（步 4 校验）
+    四项任一未成立 → 本窗口只完成 L1，PR 顺延下窗口。
+  证据：21-step8.txt、22-step8-preconditions.txt
+
+【步 9】预检复核
+  分年计数 2966/2422/2565/2958；2026 group_uid 非空 2958/空 0；映射表重复 uid 6 行（2023）；
+  时间戳统计 total=10911、ca_nulls/ua_nulls（步 3.5 记录 attnotnull=t 才要求 0）。
+  任一不符 → 回滚。证据：23-step9.txt
+
+【步 10】restore → REVOKE → 恢复 → diff
+  ① 生成（REVOKE 之前）：
+     psql "$PGURL" -X -At -f "$PKT/repro/gen_restore.sql" > acl-restore-20261218-$(date +%H%M%S).sql
+     [ -s acl-restore-*.sql ] || echo '-- no grants to restore' > acl-restore-*.sql
+     sha256sum acl-restore-20261218-<HHMMSS>.sql | tee "$EVID/24-acl-restore-sha.txt"
+     cp acl-restore-20261218-<HHMMSS>.sql "$EVID/"
+  ② REVOKE（只两个映射对象）：
+     REVOKE ALL ON TABLE public.admission_group_map   FROM PUBLIC, anon, authenticated;
+     REVOKE ALL ON TABLE public.v_admission_group_map FROM PUBLIC, anon, authenticated;
+  ③ 恢复：psql "$PGURL" -X -v ON_ERROR_STOP=1 -f acl-restore-20261218-<HHMMSS>.sql
+  ④ 再取一次 acl-after，与 before 做 diff：预期【diff 为空】；非空先重跑 restore，仍非空 → 回滚。
+     验收口径：before/after diff 为空 + restore 文件 sha256 入回执（“9 条”仅作 staging 证据，不作硬门禁）
+  证据：24-acl-restore-sha.txt、25-acl-before.txt、26-acl-after.txt、27-acl-diff.txt
+
+【步 11】三条显式验证
+  V1 角色属性：SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname='agm_reader';  预期 f|f
+  V2 视图 ACL：SELECT relacl FROM pg_class WHERE relname='v_admission_scores_with_uid';
+     含 owner 全权 + anon=r/agm_reader + authenticated=r/agm_reader；不得出现 =r/（PUBLIC）
+  V3 换身份计数 + owner/CREATE（同步 7/步 4 口径，ROLLBACK 结束）
+  证据：28-step11-v1.txt / 29-step11-v2.txt / 30-step11-v3.txt
+
+------------------------------------------------------------------
+4. 收尾（23:25）
+------------------------------------------------------------------
+# 映射表 anon 必须 403（步 10 REVOKE 后）
+curl -sS -o /dev/null -w 'http=%{http_code}\n' -m 10 -H "apikey: $SUPABASE_ANON_KEY" \
+  "$SUPABASE_URL/rest/v1/admission_group_map?select=year&limit=1" | tee "$EVID/31-anon-map-403.txt"
+
+# 线上 6 页 200（loader 合并后）
+# 逐页 curl 记录 http，落 $EVID/32-pages-<page>.txt
+
+unset PGURL SUPABASE_URL SUPABASE_ANON_KEY
+# 若用过 PGPASSFILE：shred -u <文件>
+
+------------------------------------------------------------------
+5. 记录与回传
+------------------------------------------------------------------
+· 每步实际时间（北京）、命令输出、门禁结论 → 落 $EVID，文件名如 NN-stepN-<HHMMSS>.txt
+· 窗口结束回执模板（31/32 与各步证据附带）：
+    步N | 实际时间 | 输出摘要 | 门禁 通过/不通过
+    10,911 / 2,958：____ / ____
+    owner=____　CREATE=____　17 列=是/否
+    9 条 ACL：diff 为空=是/否；restore sha256=____
+    线上 200 / 6 页：____
+    映射表 anon 403：____
+    R1–R7 触发：均未命中 / 命中 R_
+· 回传方式：整目录 $EVID 打包回传；粘贴前自查无凭据，含值即 <redacted> 重发。
+
+------------------------------------------------------------------
+6. R1–R7 停止与回滚（任一触发 → 立即停，不继续后续步）
+------------------------------------------------------------------
+R1 映射表 ≠10,374 / CSV sha 不符 / PK 冲突 → DROP TABLE public.admission_group_map（步 3）
+R2 agm_reader 读视图 ≠10,911 或 2026≠2,958（步 7）
+R3 视图 owner ≠ agm_reader（步 4/11）
+R4 has_schema_privilege('agm_reader','public','CREATE')=true（步 4/11）
+R5 步 6 轮询 60s 未 200（持续 404 PGRST205）
+R6 loader 模拟 400 或线上页数 ≠6（步 8/上线后）
+R7 REVOKE 后 anon 仍能读 admission_group_map（应 42501）（步 10）
+另：2.3 补授权后 can_set 仍 f，或步 2 授权 42501 → 停 + 回滚 + 报。
+
+回滚操作（严格按序）：
+  1) psql "$PGURL" -X -v ON_ERROR_STOP=1 -f acl-restore-20261218-<HHMMSS>.sql     # 先恢复 ACL
+  2) 新建 rollback-20261218-$(date +%H%M%S).sql，把执行单 §2 的 1)~5) 段原样放入，
+     并在首行加 BEGIN;、末行加 COMMIT;：
+       DROP VIEW IF EXISTS public.v_admission_scores_with_uid;
+       DROP VIEW IF EXISTS public.v_admission_group_map;
+       DROP POLICY IF EXISTS agm_reader_select ON public.admission_scores;
+       REVOKE ALL ON TABLE public.admission_scores FROM agm_reader;
+       DO $$ BEGIN IF to_regclass('public.admission_group_map') IS NOT NULL THEN
+           DROP POLICY IF EXISTS agm_reader_select ON public.admission_group_map;
+           REVOKE ALL ON TABLE public.admission_group_map FROM agm_reader; END IF; END $$;
+       DROP OWNED BY agm_reader;
+       DO $$ BEGIN IF to_regrole('agm_reader') IS NULL THEN RETURN; END IF;
+           IF pg_has_role(current_user,'agm_reader','MEMBER') THEN
+             EXECUTE format('REVOKE agm_reader FROM %I', current_user); END IF; END $$;
+       DROP ROLE IF EXISTS agm_reader;
+  3) psql "$PGURL" -X -v ON_ERROR_STOP=1 -f rollback-20261218-<HHMMSS>.sql | tee "$EVID/99-rollback.txt"
+     （superuser 场景 4.5 段若提示 membership 不存在属 warning，不中断，记入回执）
+  4) 残留检查：SELECT rolname FROM pg_roles WHERE rolname='agm_reader';（预期空）
+               SELECT relname FROM pg_class WHERE relname IN ('v_admission_scores_with_uid','v_admission_group_map');（预期空）
+  5) 记录 R 编号、时间、输出，落 $EVID；报架构师。
+
+------------------------------------------------------------------
+7. 本清单不含任何真实凭据；$PGURL / $SUPABASE_* 由用户在本机注入
+------------------------------------------------------------------
