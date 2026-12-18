@@ -148,7 +148,7 @@ if ($script:failed -gt 0) {
 } else {
     Write-Host ('PRE-CHECK PASSED：致命项全部通过，告警 ' + $script:warned + ' 项') -ForegroundColor Green
     Write-Host '可以进入 1 段（21:40 Q3-lite，只读）。下一步手动执行：' -ForegroundColor Green
-    Write-Host '  psql $env:PGURL -X -At -c "select current_user, (select rolsuper from pg_roles where rolname=current_user) as rolsuper, to_regrole(''agm_reader'')::text"'
+    Write-Host '  psql -X -At -d $env:PGURL -c "select current_user, (select rolsuper from pg_roles where rolname=current_user) as rolsuper, to_regrole(''agm_reader'')::text"'
     Write-Host '本脚本未执行任何 SQL/DDL。' -ForegroundColor Green
     exit 0
 }

@@ -50,10 +50,14 @@ function Assert-Log([string]$logPath, [string]$needle, [string]$desc) {
     Write-Host ('ASSERT OK: ' + $desc) -ForegroundColor Green
 }
 # 执行 SQL 文本（经 stdin，等价 psql -f -）；只执行一次，输出同时落证据与屏幕
+# 调用规范（PowerShell 专用，务必遵守）：选项在前，连接串一律用 -d 传入——
+#   psql -X -v ON_ERROR_STOP=1 [-At] -d $env:PGURL -c "<SQL>" / -f <文件>
+# 严禁写成 "psql $env:PGURL -X ..."：PowerShell 会把连接串当第一个位置参数，psql 随即
+# 停止解析后续选项，-X/-c 被忽略并进入交互模式（表现为挂住等输入，或把 SQL 当多余参数丢弃）。
 function Run-Sql([string]$sql, [string]$tag) {
     Guard
     $out = Join-Path $Evid ('{0}-{1}.txt' -f $tag, (Get-Date -Format 'HHmmss'))
-    $text = ($sql | & psql $env:PGURL -X -v ON_ERROR_STOP=1 -f - 2>&1 | Out-String)
+    $text = ($sql | & psql -X -v ON_ERROR_STOP=1 -d $env:PGURL -f - 2>&1 | Out-String)
     $rc = $LASTEXITCODE
     $text | Out-File -FilePath $out -Encoding utf8
     Write-Host $text
@@ -66,7 +70,7 @@ function Run-SqlFile([string]$path, [string]$tag) {
     Guard
     if (-not (Test-Path $path)) { Fail ('SQL 文件不存在: ' + $path) }
     $out = Join-Path $Evid ('{0}-{1}.txt' -f $tag, (Get-Date -Format 'HHmmss'))
-    $text = (& psql $env:PGURL -X -v ON_ERROR_STOP=1 -f $path 2>&1 | Out-String)
+    $text = (& psql -X -v ON_ERROR_STOP=1 -d $env:PGURL -f $path 2>&1 | Out-String)
     $rc = $LASTEXITCODE
     $text | Out-File -FilePath $out -Encoding utf8
     Write-Host $text
@@ -145,7 +149,7 @@ $q3 = "select current_user,
        (select rolsuper from pg_roles where rolname=current_user) as rolsuper,
        to_regrole('agm_reader')::text as agm_reader_exists"
 $out = Join-Path $Evid ('01-q3lite-{0}.txt' -f (Get-Date -Format 'HHmmss'))
-& psql $env:PGURL -X -v ON_ERROR_STOP=1 -At -c $q3 2>&1 | Tee-Object -FilePath $out
+& psql -X -v ON_ERROR_STOP=1 -At -d $env:PGURL -c $q3 2>&1 | Tee-Object -FilePath $out
 if ($LASTEXITCODE -ne 0) { Fail 'Q3-lite 执行失败' }
 Write-Host '门禁：第三列 agm_reader_exists 必须为空；非空 -> STOP（角色已存在，步 1 会失败），按 R 报，不 DDL' -ForegroundColor Yellow
 Write-Host '同时记下 current_user 与 rolsuper（回填 06 第一节 [2][3]）'
@@ -474,7 +478,7 @@ Write-Host '门禁：2966/2422/2565/2958；2958/0；6 行(2023)；total=10911，
 # ---------- 步 10 restore -> REVOKE -> 恢复 -> diff ----------
 $restore = Join-Path $Evid ('acl-restore-20261218-{0}.sql' -f (Get-Date -Format 'HHmmss'))
 Guard
-& psql $env:PGURL -X -At -f (Join-Path $Pkt 'repro\gen_restore.sql') 2>&1 | Out-File -FilePath $restore -Encoding ascii
+& psql -X -At -d $env:PGURL -f (Join-Path $Pkt 'repro\gen_restore.sql') 2>&1 | Out-File -FilePath $restore -Encoding ascii
 if ($LASTEXITCODE -ne 0) { Fail 'gen_restore 生成失败' }
 if ((Get-Item $restore).Length -eq 0) { Write-SqlFile $restore '-- no grants to restore' }
 (Get-FileHash -Algorithm SHA256 -Path $restore).Hash.ToLower() |
@@ -499,14 +503,14 @@ WHERE a.grantee = 0
 ORDER BY 1;"
 $after = Join-Path $Evid '39-acl-after.txt'
 Guard
-& psql $env:PGURL -X -At -c $aclQ 2>&1 | Out-File -FilePath $after -Encoding ascii
+& psql -X -At -d $env:PGURL -c $aclQ 2>&1 | Out-File -FilePath $after -Encoding ascii
 $before = @((Get-Content $restore) | Where-Object { $_ -and ($_ -notmatch '^--') })
 $now    = @((Get-Content $after)   | Where-Object { $_ -and ($_ -notmatch '^\s*$') })
 $d = Compare-Object -ReferenceObject $before -DifferenceObject $now
 if ($d) {
     Write-Host 'ACL diff 非空，重跑一次 restore' -ForegroundColor Yellow
     Run-SqlFile $restore "40-step10-restore-retry"
-    & psql $env:PGURL -X -At -c $aclQ 2>&1 | Out-File -FilePath $after -Encoding ascii
+    & psql -X -At -d $env:PGURL -c $aclQ 2>&1 | Out-File -FilePath $after -Encoding ascii
     $now = @((Get-Content $after) | Where-Object { $_ -and ($_ -notmatch '^\s*$') })
     $d = Compare-Object -ReferenceObject $before -DifferenceObject $now
     if ($d) { Fail 'ACL diff 仍非空 -> 按 R 回滚' }
