@@ -1,0 +1,119 @@
+L1 生产窗口执行回执（2026-12-18 22:00–23:30 北京）
+结论：R5 触发，L1 中止；步 1–5 已全部撤销，库回到步 1–5 之前；loader #37 未合并。
+
+====================================================================
+一、签收对象
+====================================================================
+FINAL-RUNBOOK.md   345089210d88b309f5c2405df5d9739c0b82684f9b9b7deeac6f725efec32eea
+SHA256SUMS         d6d76c424beea9c25ba9a5ef66e56c97f5648b322c887ee53715c07af3294ee5（5/5 自检通过）
+版本口径：v11（补签 PASS 2026-12-17），版本记录见 01-RUNBOOK-V11-DELTA.txt 与变更单，不以标题 v10 为准。
+执行单目录：/trae/shared/agv2_8717c75ad9185e495b2cbd16078dd212706859a7/l1-rollout-2026-12-18/
+
+====================================================================
+二、执行结果（按步）
+====================================================================
+步 1  CREATE ROLE agm_reader                    成功
+      ASSERT_created=agm_reader bypassrls=false canlogin=false super=false
+      POLICY_AGM_READER_SELECT=0；Q3_AFTER_CREATE=postgres|false|false
+步 2  新增 agm_reader_select（admission_scores）  成功
+      PRE_NAME_COLLISION=0；POLICY=agm_reader_select permissive=true cmd=r roles=agm_reader
+      RLS_SWITCH=true|false（开关未改动）；POLICY_TOTAL=2；BYPASSRLS_AGM=false
+2.3   补 membership                               成功
+      CAN_SET_BEFORE=false → DO GRANT → CAN_SET_AFTER=true；SETROLE_TEST=agm_reader|postgres
+步 3  建映射表 + 装载 10,374 行 + 授权          成功
+      existing=NULL；COPY 10374；MAP_ROWS=10374|UNRESOLVED=939；READER_MAP=true；MAP_RLS=true
+      MAP_POLICY=agm_reader_select|SELECT|{agm_reader}；PK_INDEX=admission_group_map_pkey
+步 4  单事务建两视图                              成功
+      owner 均为 agm_reader；主视图 opts=security_barrier=true,security_invoker=false
+      READER_CREATE=false；VIEW_COLS=17；MAPVIEW_COLS=8 列顺序正确
+步 5  授主视图（内部视图不授）                    成功
+      ANON_MAIN=true AUTH_MAIN=true；ANON_INNER=false AUTH_INNER=false
+步 6  刷 cache + 生产轮询                         失败（R5 触发）
+      60 次全部 http=401（旧 header 组合）；改 apikey-only 与 legacy JWT 后仍 401 空 body
+步 7–11                                          未执行
+
+====================================================================
+三、触发点与根因
+====================================================================
+触发点：步 6 生产轮询，22:45 硬检查点仍非 200 → R5。
+根因（项目侧配置，现场不可修）：
+  1) key 类型：sb_publishable_*（46 字符）→ HTTP 401，
+     sb-error-code: UNAUTHORIZED_INVALID_API_KEY_TYPE（网关注册层不接受该 key 类型）
+  2) 改为 legacy anon JWT（eyJhbG…，208 字符，3 段）→ 仍 HTTP 401、空 body
+     本地解码：ref=jhcyqhtgtnomqvcdeeuo（与 URL 一致）、exp=2036-06-26（未过期）、role=anon
+  3) 排除项：PGURL 与 SUPABASE_URL 的 ref 一致（非错项目）；无 503/DNS 失败（非 Paused）；
+     无 No API key found（头已送达）
+结论：该项目 REST 网关当前既不接受 publishable key，也不接受已持的 legacy anon JWT，
+      步 6 无法取得「anon 线上 200」证据，按 R5 收口。
+
+====================================================================
+四、回滚与复验
+====================================================================
+回滚执行：rollback-20261218-223618.sql（首行 BEGIN; 末行 COMMIT; 单事务，ON_ERROR_STOP=1）
+  rollback_rc = 0
+执行顺序：DROP VIEW ×2 → DROP POLICY/REVOKE(admission_scores) → 映射表 to_regclass 守卫
+          → DROP TABLE admission_group_map → DROP OWNED BY → 4.5 撤 membership → DROP ROLE → COMMIT
+说明：DROP TABLE 一项来自 22:45 检查点「撤映射表、不留半成品」指令，非执行单 §2 原文，已在此标注。
+
+三枚文件 SHA256：
+  acl-before-223618.txt              c76d1db681da1b70fe756e803c6fa2dc46b2234f1b5d073cdc7c53318e6e8397
+  acl-restore-223618.sql             8e78253fad1839e9a08a3194b8d5dfdfc019835ca45ae36dbabfc3295b93095c
+  rollback-20261218-223618.sql       13bc9333bf215327347333b0c5d95fccf5d911f82877684febe16648e0f92fc8
+
+回滚后复验（全部实测）：
+  ROLE=NULL
+  VIEW_MAIN=NULL
+  VIEW_MAP=NULL
+  TABLE_MAP=NULL
+  POLICY_AS_AGM=0
+  POLICY_AS_TOTAL=1（既有 permissive TO PUBLIC USING(true) 保留，未被误删）
+  RLS_SWITCH=true|false（admission_scores 开关与 force 均未改动）
+  GRANTS_TO_AGM=0
+  MEMBERSHIP=0
+  ANON_COUNT=10911（anon 读 admission_scores 仍为全量）
+  acl_diff_lines=0（存活对象 admission_scores 的 ACL 与回滚前一致）
+复验结论：库完全回到步 1–5 之前状态，无角色/策略/视图/授权/映射表残留。
+
+====================================================================
+五、R1–R7 命中情况（第 10 条要求）
+====================================================================
+仅 R5 命中（步 6 生产现场 60s 未取得 200）。
+R1 未命中（装载 10,374 行、CSV sha 一致、PK 无冲突）
+R2 未命中（列校验 2 行、视图 17 列均通过）
+R3 未命中（无策略/授权 42501）
+R4 未命中（未进入步 7）
+R6 未命中（未进入步 8/9）
+R7 未命中（未进入步 10）
+
+====================================================================
+六、交付边界与未合并项
+====================================================================
+数据写入：public.admission_group_map 建表 + 10,374 行，随回滚整体删除，无残留。
+未改动：major_scores、admission_scores 数据、RLS 开关、既有策略、志愿算法权重与阈值。
+未建立索引、未进入 loader 阶段；loader PR #37 未合并，四条前置未置位。
+凭据纪律：PGURL/SUPABASE_* 仅现场注入，未写入共享文档、聊天、证据文件；
+          回执与证据中仅保留 key 前缀/长度/ref，无完整密钥。
+
+====================================================================
+七、证据目录（整包归档）
+====================================================================
+位置：<工作目录>/l1-window-2026-12-18/
+ 01-q3lite-*.txt   02-p1-counts-*.txt   03-p2p3q2q4-*.txt   04-p4-rest-*.txt
+ 05-step1-*.txt    06-step2-*.txt       07-step3-*.txt       08-step4-*.txt
+ 09-step5-*.txt    10-step6-onsite-20261218-221932.txt（60 次 401 原始记录）
+ 10-step6-onsite-*.txt（修正 header / legacy key 复测）
+ 20-ROLLBACK-R5-223618.txt   21-ROLLBACK-VERIFY-*.txt
+ acl-before-223618.txt       acl-restore-223618.sql      acl-after-*.txt
+ sql/（step1..step4、gen-acl、verify、acl-before 等原始 SQL 文件）
+
+====================================================================
+八、下一步建议（给架构师）
+====================================================================
+1) 先修项目 API key 类型：控制台确认 publishable 是否启用、legacy anon 是否被禁用，
+   二者至少一项可被 /rest/v1/ 根以 200 接受；否则步 6 无法取得线上证据，任何窗口都会 R5。
+2) 执行单无需改动：步 1–5（含 2.3 补授权、视图 owner/reloptions/17 列断言）已实测可执行，
+   下一窗口可从步 6 起重排；2.3 的 can_set 条件路径已实测成立（false → GRANT → true）。
+3) 根探针建议纳入开窗前只读预检：GET /rest/v1/ 仅带 apikey，200 才开窗，避免步 1–5 白做。
+4) loader #37 维持未合并，等下一次步 8 四条前置逐项置位。
+
+回执生成时间：2026-12-18（窗口内）
