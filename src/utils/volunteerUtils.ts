@@ -6,11 +6,11 @@ import { majorScoreService, type MajorScore } from '../services/majorScoreServic
 import { calculateTrendAnalysis } from './trendAnalyzer';
 import { STRATEGY_CONFIGS, type StrategyType } from '../config/strategyConfig';
 import { calibrateProbability } from '../config/probabilityCalibration';
-import { ADMISSION_YEARS, REFERENCE_YEAR, SCORE_DISTRIBUTION_YEARS, resolveDistributionYear } from '../config/examYearConfig';
+import { ADMISSION_YEARS, HISTORY_YEARS, REFERENCE_YEAR, SCORE_DISTRIBUTION_YEARS, TARGET_YEAR, resolveDistributionYear } from '../config/examYearConfig';
 import { getBatchLine } from '../config/batchLines';
 import { scoreDistributionService, type ScoreDistribution } from '../services/scoreDistributionService';
 import { getUniversityWebsite } from '../data/universityWebsites';
-import { normalizeSchoolName as extractSchoolNameKey } from '../lib/schoolName';
+import { normalizeSchoolName as extractSchoolNameKey, normalizeSchoolKey } from '../lib/schoolName';
 import { startShadowCompare } from '../services/shadowCompareService';
 export type { SchoolScore, MajorRecommendation };
 
@@ -45,6 +45,20 @@ export interface VolunteerResult {
   code: string;
   name: string;
   schoolName: string;
+  /** 院校（含校区/地区）归属名，如「大连理工大学(盘锦校区)」；取自投档记录，导出时保留 */
+  campusName: string | null;
+  /** 投档批次（已归一为「本科普通批」）；数据源未提供时为 null（导出标注「不可用」） */
+  batchType: string | null;
+  /** 原始选科要求（编码或原文）；数据源未提供时为 null */
+  subjectRequirement: string | null;
+  /** 该专业组实际有投档数据的年份（降序），用于导出时标注数据完整度 */
+  dataYears: number[];
+  /** 2023–2026 中缺失的年份 */
+  missingYears: number[];
+  /** 每个缺失年份的原因（源数据无记录 / 组号不匹配 / 校区不匹配） */
+  missingYearReasons: Record<number, string>;
+  /** 生成期方案级约束告警（同一次生成的所有志愿共享同一份） */
+  planIssues: string[];
   website: string | null;
   subject: number;
   subjectText: string;
@@ -409,10 +423,14 @@ function pickSpread<T extends { code: string; name: string }>(
   arr: T[],
   count: number,
   maxPerSchool: number = MAX_GROUPS_PER_SCHOOL,
-  schoolCounts: Map<string, number> = new Map()
+  schoolCounts: Map<string, number> = new Map(),
+  /** 记录因候选不足而被迫突破每校上限的院校，供导出校验告警 */
+  overflowSchools?: Set<string>
 ): T[] {
   if (count <= 0 || arr.length === 0) return [];
-  if (count >= arr.length) return arr.slice();
+  // 注意：这里不能因为 count >= arr.length 就直接全量返回，
+  // 否则“每校最多 2 个专业组”的约束在候选池偏小的档位会被整体绕过
+  // （哈工程 4 个专业组进同一份方案的直接原因之一）。
 
   const targetIndices: number[] = [];
   if (count === 1) {
@@ -445,14 +463,30 @@ function pickSpread<T extends { code: string; name: string }>(
     schoolCounts.set(key, (schoolCounts.get(key) ?? 0) + 1);
   }
 
-  // 院校数量不足以满足上限时，回退补齐，保证志愿总数不被无故削减
+  // 第一轮兜底：院校数量不足以填满志愿时按序补齐，但仍严格守住每校上限。
+  // 此前这里直接无视 maxPerSchool，导致同一院校被塞进 4 个专业组
+  // （730 分方案中的哈工程 (04)(05)(06)(07)）。
   if (picked.length < count) {
+    for (let i = 0; i < arr.length && picked.length < count; i++) {
+      if (used.has(i)) continue;
+      const key = extractSchoolNameKey(arr[i].name);
+      if ((schoolCounts.get(key) ?? 0) >= maxPerSchool) continue;
+      used.add(i);
+      picked.push(arr[i]);
+      schoolCounts.set(key, (schoolCounts.get(key) ?? 0) + 1);
+    }
+  }
+
+  // 第二轮兜底：候选院校确实不够时才会突破上限，并把被突破的院校记下来，
+  // 由导出校验以告警形式暴露，而不是静默违反约束。
+  if (picked.length < count && overflowSchools) {
     for (let i = 0; i < arr.length && picked.length < count; i++) {
       if (used.has(i)) continue;
       used.add(i);
       picked.push(arr[i]);
       const key = extractSchoolNameKey(arr[i].name);
       schoolCounts.set(key, (schoolCounts.get(key) ?? 0) + 1);
+      overflowSchools.add(key);
     }
   }
 
@@ -919,7 +953,15 @@ export async function filterSchoolsWithMajors(
     
     if (availableYears.length < 2) {
       const existingWarnings = schoolWarnings.get(s.code) || [];
-      existingWarnings.push(`仅有${availableYears[0] ?? ''}年投档数据，缺少历史趋势参考，建议谨慎填报`);
+      // 空年份必须说清原因，避免把“匹配/聚合缺陷”当成“源数据缺失”静默接受
+      const missing = s.missingYears ?? [];
+      const detail = missing.length > 0
+        ? missing.map(year => `${year}年：${s.missingYearReasons?.[year] ?? '原因未知'}`).join('；')
+        : '';
+      existingWarnings.push(
+        `仅有${availableYears[0] ?? ''}年投档数据，缺少历史趋势参考，建议谨慎填报` +
+        (detail ? `（缺 ${detail}）` : '')
+      );
       schoolWarnings.set(s.code, existingWarnings);
     }
     
@@ -1036,9 +1078,20 @@ export async function filterSchoolsWithMajors(
   // 按 冲→稳→保 顺序收集待处理院校（与原实现序号顺序保持一致）
   // 冲→稳→保 三档共享同一个“每校计数”，确保整份方案中同一院校最多 2 个专业组
   const schoolCountsAcrossTiers = new Map<string, number>();
-  const chongPick = pickSpread(chong, chongCount, MAX_GROUPS_PER_SCHOOL, schoolCountsAcrossTiers);
-  const wenPick = pickSpread(wen, wenCount, MAX_GROUPS_PER_SCHOOL, schoolCountsAcrossTiers);
-  const baoPick = pickSpread(bao, baoCount, MAX_GROUPS_PER_SCHOOL, schoolCountsAcrossTiers);
+  const overflowSchools = new Set<string>();
+  // 档内按等效参考线降序：方案从“最难够到”递进到“最稳”。
+  // 此前兜底补齐会把低等效线的组追加到档尾，730 分方案出现
+  // 751 → 723 → 730 → 720 → 717 的回跳，与档位递进自相矛盾。
+  const byRefScoreDesc = <T extends { refScore: number; code: string; probResult: { probability: number } }>(a: T, b: T) =>
+    b.refScore - a.refScore
+    || a.probResult.probability - b.probResult.probability
+    || a.code.localeCompare(b.code);
+  const chongPick = pickSpread(chong, chongCount, MAX_GROUPS_PER_SCHOOL, schoolCountsAcrossTiers, overflowSchools)
+    .sort(byRefScoreDesc);
+  const wenPick = pickSpread(wen, wenCount, MAX_GROUPS_PER_SCHOOL, schoolCountsAcrossTiers, overflowSchools)
+    .sort(byRefScoreDesc);
+  const baoPick = pickSpread(bao, baoCount, MAX_GROUPS_PER_SCHOOL, schoolCountsAcrossTiers, overflowSchools)
+    .sort(byRefScoreDesc);
   const tierGroups: Array<{ tier: string; schools: typeof withRankAnalysis }> = [
     { tier: '冲', schools: chongPick },
     { tier: '稳', schools: wenPick },
@@ -1055,6 +1108,17 @@ export async function filterSchoolsWithMajors(
       processedSchoolGroups.add(groupKey);
       pendingSchools.push(s);
     }
+  }
+
+  // 生成期方案级约束告警：随结果一起带到导出文件，避免约束被静默违反。
+  const planIssues: string[] = [];
+  if (overflowSchools.size > 0) {
+    planIssues.push(
+      `候选院校不足，已放宽每校 ${MAX_GROUPS_PER_SCHOOL} 个专业组的限制：${[...overflowSchools].join('、')}`
+    );
+  }
+  if (pendingSchools.length < totalVolunteers) {
+    planIssues.push(`候选院校不足，仅生成 ${pendingSchools.length}/${totalVolunteers} 个志愿`);
   }
 
   // L2 影子双读（默认关闭）：把本次方案用到的专业组快照交给影子对比。
@@ -1140,6 +1204,15 @@ export async function filterSchoolsWithMajors(
       code: s.code,
       name: s.name,
       schoolName: schoolNameKey,
+      // 校区/地区、批次、选科要求、数据年份随结果一起带出：
+      // 导出文件缺少这些字段时，外部无法复核“这条投档线属于哪个校区/专业组”。
+      campusName: s.schoolName ?? null,
+      batchType: s.batchType ?? null,
+      subjectRequirement: s.subject_requirement ?? null,
+      dataYears: getDataYears(s),
+      missingYears: s.missingYears ?? [],
+      missingYearReasons: s.missingYearReasons ?? {},
+      planIssues,
       website: getUniversityWebsite(s.name),
       subject: s.subject,
       subjectText: parseSubjectRequirement(s.subject),
@@ -1180,6 +1253,29 @@ export async function filterSchoolsWithMajors(
 export function extractSchoolName(schoolName: string): string {
   const match = schoolName.match(/^(.+?)(?:\(\d+\))?$/);
   return match ? match[1].trim() : schoolName.trim();
+}
+
+/**
+ * 该院校专业组实际有投档数据的年份（降序）。
+ * 导出到 Excel 的「数据年份」列，让外部能直接看出结论依据了几年数据。
+ */
+export function getDataYears(school: {
+  score2026?: number | null;
+  score2025?: number | null;
+  score2024?: number | null;
+  score2023?: number | null;
+}): number[] {
+  const years: number[] = [];
+  const entries: Array<[number, number | null | undefined]> = [
+    [2026, school.score2026],
+    [2025, school.score2025],
+    [2024, school.score2024],
+    [2023, school.score2023],
+  ];
+  for (const [year, score] of entries) {
+    if (typeof score === 'number' && score > 0) years.push(year);
+  }
+  return years;
 }
 
 /**
@@ -1364,16 +1460,25 @@ export async function filterSchoolsAsync(
         return true;
       });
 
-      // 优先只取与该“院校专业组”同组的专业数据。
-      // 此前按全校匹配，多组院校会把其他组的专业混进来，导致推荐的专业
-      // 实际并不在这个组招生；组内无数据时再退回全校数据并给出说明。
+      // 优先只取与该“院校专业组”同组、同校区的专业数据。
+      // 此前只按组号过滤：同一所校的不同校区（大连理工主校区/盘锦校区、
+      // 华北电力北京/保定）共用组号时，会把另一校区的专业最低分挂到本组，
+      // 专业最低分被跨区“取低”。现在要求校名（含校区）与组号同时命中。
       const groupNumber = parseGroupNumber(result.name);
+      const campusTarget = majorDataScope === 'school' && majorDataParentName
+        ? majorDataParentName
+        : schoolName;
+      const sameCampusMajors = filteredMajors.filter(major =>
+        normalizeSchoolKey(major.school_name ?? '') === normalizeSchoolKey(campusTarget)
+      );
       const groupMajors = groupNumber
-        ? filteredMajors.filter(major => getMajorGroupNumber(major) === groupNumber)
+        ? sameCampusMajors.filter(major => getMajorGroupNumber(major) === groupNumber)
         : [];
-      const majorPool = groupMajors.length > 0 ? groupMajors : filteredMajors;
+      const majorPool = groupMajors.length > 0 ? groupMajors : sameCampusMajors;
+      // 组号命中不到但同校区有全校数据时，才允许退回“同校区全校口径”，
+      // 且必须显式打标；跨校区的行一律不进入专业池，宁可空态也不串校区。
       const majorGroupFallback =
-        groupNumber !== null && groupMajors.length === 0 && filteredMajors.length > 0;
+        groupNumber !== null && groupMajors.length === 0 && sameCampusMajors.length > 0;
 
       let matched: MajorScore[];
 
@@ -1529,6 +1634,85 @@ function getTierStyle(tier: string) {
   }
 }
 
+/** 导出列顺序（与 buildPlanExportRow 一一对应） */
+export const PLAN_EXPORT_HEADERS = [
+  '志愿序号', '志愿档次', '录取概率', '院校层次', '院校性质', '省份', '院校名称',
+  '校区/地区', '院校专业组代码', '科目要求', '选科要求(原始)', '批次',
+  `${TARGET_YEAR}等效参考线`,
+  // 四列数据按「院校最低投档分」采集：同一院校不同校区/专业组各自有自己的最低分，
+  // 因此这里标注口径，避免外部把某条记录误当成“整所学校的最低分”。
+  '2026投档线（院校最低分）', '2025投档线（院校最低分）',
+  '2024投档线（院校最低分）', '2023投档线（院校最低分）',
+  '数据年份', '数据年数', '缺失年份', '缺失原因', '考生位次', '院校投档位次', '位次差',
+  '推荐专业（专业最低分口径）', '推荐理由', '警告信息',
+] as const;
+
+/**
+ * 组装单条志愿的导出行（与 PLAN_EXPORT_HEADERS 一一对应）。
+ * 数据源没有的字段统一写「不可用」，留空或填 0 都会被外部误读为真实数据。
+ */
+export function buildPlanExportRow(v: VolunteerResult): Array<string | number> {
+  const realMajors = v.matchedMajors || [];
+
+  const formatMajor = (major: MajorScore) => {
+    const details: string[] = [`${major.major_name}`];
+    if (major.min_score) details.push(`${major.min_score}分`);
+    if (major.admission_probability !== undefined) details.push(`(${major.admission_probability}%)`);
+    return details.join('');
+  };
+
+  const baoMajors = realMajors.filter(m => m.tier === '保').slice(0, 2);
+  const wenMajors = realMajors.filter(m => m.tier === '稳').slice(0, 2);
+  const chongMajors = realMajors.filter(m => m.tier === '冲').slice(0, 2);
+
+  const formattedMajors: string[] = [];
+  if (baoMajors.length > 0) formattedMajors.push(`【保】${baoMajors.map(formatMajor).join('、')}`);
+  if (wenMajors.length > 0) formattedMajors.push(`【稳】${wenMajors.map(formatMajor).join('、')}`);
+  if (chongMajors.length > 0) formattedMajors.push(`【冲】${chongMajors.map(formatMajor).join('、')}`);
+
+  const majorsText = formattedMajors.length > 0 ? formattedMajors.join('\n') : v.majorSuggestion || '';
+  const warningsText = v.warnings?.length > 0 ? v.warnings.join('; ') : '';
+  const dataYears = v.dataYears ?? [];
+  const missingYears = v.missingYears ?? [];
+  const missingReasonText = missingYears.length > 0
+    ? missingYears.map(year => `${year}：${v.missingYearReasons?.[year] ?? '原因未知'}`).join('；')
+    : '';
+  const rankOrUnavailable = (value: number | null | undefined) =>
+    typeof value === 'number' && value > 0 ? value : '不可用';
+
+  return [
+    v.index,
+    v.tier,
+    `${v.admissionProbability}%`,
+    v.level,
+    v.nature,
+    v.province,
+    v.name,
+    v.campusName || '不可用',
+    v.code || '不可用',
+    v.subjectText,
+    v.subjectRequirement || '不可用',
+    v.batchType || '不可用',
+    v.refScore > 0 ? v.refScore : '不可用',
+    v.score2026 ?? '',
+    v.score2025 ?? '',
+    v.score2024 ?? '',
+    v.score2023 ?? '',
+    dataYears.length > 0 ? dataYears.join('/') : '不可用',
+    dataYears.length,
+    missingYears.length > 0
+      ? missingYears.map(year => `${year}年`).join('、')
+      : '无',
+    missingReasonText || '无',
+    rankOrUnavailable(v.candidateRank),
+    rankOrUnavailable(v.schoolRank),
+    typeof v.rankDiff === 'number' ? v.rankDiff : '不可用',
+    majorsText,
+    v.reason,
+    warningsText,
+  ];
+}
+
 function getLevelStyle(level: string) {
   switch (level) {
     case '985':
@@ -1541,7 +1725,220 @@ function getLevelStyle(level: string) {
   }
 }
 
-async function exportToExcelModern(volunteers: VolunteerResult[], filename: string, baseScore: number): Promise<void> {
+// ---------------------------------------------------------------------------
+// 方案约束与导出前校验
+// ---------------------------------------------------------------------------
+
+/** 方案结构约束阈值。违背后果不同：errors 拒绝导出，warnings 只告警。 */
+export const PLAN_CONSTRAINTS = {
+  /** 同一院校最多入选的专业组数 */
+  maxGroupsPerSchool: MAX_GROUPS_PER_SCHOOL,
+  /** 保底志愿数不得低于「策略目标保底数」的这个比例 */
+  minBaoRatioOfTarget: 0.8,
+  /** 只有单年投档数据的志愿占比上限 */
+  maxSingleYearRatio: 0.4,
+};
+
+export interface PlanExportMeta {
+  strategy?: StrategyType;
+  scoreRange?: number;
+  totalVolunteers?: number;
+  candidateScore?: number;
+}
+
+export interface PlanValidationResult {
+  errors: string[];
+  warnings: string[];
+  stats: {
+    total: number;
+    chongCount: number;
+    wenCount: number;
+    baoCount: number;
+    minBaoCount: number;
+    singleYearCount: number;
+    singleYearRatio: number;
+    distinctSchools: number;
+    maxGroupsOneSchool: number;
+  };
+}
+
+const TIER_RANK: Record<'冲' | '稳' | '保', number> = { 冲: 0, 稳: 1, 保: 2 };
+
+/**
+ * 导出前校验：
+ * - 结构性错误（errors）：档位非单调、档内等效线非降序、专业组重复、等效线缺失
+ *   → 拒绝导出，避免把自相矛盾的方案交给用户；
+ * - 约束性告警（warnings）：保底数量不足、单年数据占比过高、每校专业组超限
+ *   → 允许导出，但写入导出文件与日志。
+ */
+export function validatePlanForExport(
+  volunteers: VolunteerResult[],
+  meta: PlanExportMeta = {}
+): PlanValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const total = volunteers.length;
+
+  const chongCount = volunteers.filter(v => v.tier === '冲').length;
+  const wenCount = volunteers.filter(v => v.tier === '稳').length;
+  const baoCount = volunteers.filter(v => v.tier === '保').length;
+
+  const strategyConfig = STRATEGY_CONFIGS[meta.strategy ?? '稳妥'];
+  const targetBao = Math.ceil((meta.totalVolunteers ?? total) * strategyConfig.baoRatio);
+  const minBaoCount = Math.max(1, Math.ceil(targetBao * PLAN_CONSTRAINTS.minBaoRatioOfTarget));
+
+  const singleYearCount = volunteers.filter(v => (v.dataYears?.length ?? 0) < 2).length;
+  const singleYearRatio = total > 0 ? singleYearCount / total : 0;
+
+  const groupCounts = new Map<string, number>();
+  for (const v of volunteers) {
+    const key = extractSchoolNameKey(v.name);
+    groupCounts.set(key, (groupCounts.get(key) ?? 0) + 1);
+  }
+  const distinctSchools = groupCounts.size;
+  const maxGroupsOneSchool = Math.max(0, ...groupCounts.values());
+
+  // ① 等效线必须存在，否则“档位”与“排序”都没有依据
+  volunteers.forEach(v => {
+    if (!Number.isFinite(v.refScore) || v.refScore <= 0) {
+      errors.push(`第 ${v.index} 条志愿（${v.name}）缺少有效等效参考线`);
+    }
+  });
+
+  // ② 档位单调：整份方案必须按 冲 → 稳 → 保 排列，不能回跳
+  for (let i = 1; i < total; i++) {
+    if (TIER_RANK[volunteers[i].tier] < TIER_RANK[volunteers[i - 1].tier]) {
+      errors.push(
+        `档位不单调：第 ${volunteers[i - 1].index} 条为「${volunteers[i - 1].tier}」，` +
+        `第 ${volunteers[i].index} 条却回到「${volunteers[i].tier}」`
+      );
+    }
+  }
+
+  // ③ 档内等效线降序
+  for (let i = 1; i < total; i++) {
+    const prev = volunteers[i - 1];
+    const curr = volunteers[i];
+    if (prev.tier === curr.tier && curr.refScore > prev.refScore) {
+      errors.push(
+        `等效线未降序：第 ${prev.index} 条 ${prev.refScore} 分 < 第 ${curr.index} 条 ${curr.refScore} 分` +
+        `（同为「${curr.tier}」档）`
+      );
+    }
+  }
+
+  // ④ 跨档边界：后一档的最高等效线不得高于前一档的最高等效线
+  const tiers: Array<'冲' | '稳' | '保'> = ['冲', '稳', '保'];
+  const maxRefByTier = tiers.map(tier => {
+    const scores = volunteers.filter(v => v.tier === tier).map(v => v.refScore);
+    return scores.length > 0 ? Math.max(...scores) : null;
+  });
+  for (let i = 1; i < tiers.length; i++) {
+    const prev = maxRefByTier[i - 1];
+    const curr = maxRefByTier[i];
+    if (prev !== null && curr !== null && curr > prev) {
+      errors.push(`档位与等效线矛盾：「${tiers[i]}」档最高 ${curr} 分高于「${tiers[i - 1]}」档最高 ${prev} 分`);
+    }
+  }
+
+  // ⑤ 同一个院校专业组不得重复出现（串组会让同一组占掉多个志愿位）
+  const seenGroups = new Map<string, number>();
+  for (const v of volunteers) {
+    const key = v.code || `${v.campusName ?? ''}#${v.name}`;
+    const first = seenGroups.get(key);
+    if (first !== undefined) {
+      errors.push(`专业组重复：${v.name}（代码 ${v.code}）同时出现在第 ${first} 与第 ${v.index} 条`);
+    } else {
+      seenGroups.set(key, v.index);
+    }
+  }
+
+  // 约束告警
+  if (total > 0 && baoCount < minBaoCount) {
+    warnings.push(
+      `保底志愿仅 ${baoCount} 个，低于下限 ${minBaoCount} 个` +
+      `（策略「${strategyConfig.name}」目标保底 ${targetBao} 个）`
+    );
+  }
+  if (singleYearRatio > PLAN_CONSTRAINTS.maxSingleYearRatio) {
+    warnings.push(
+      `单年数据志愿 ${singleYearCount}/${total} 条（${(singleYearRatio * 100).toFixed(1)}%），` +
+      `超过上限 ${(PLAN_CONSTRAINTS.maxSingleYearRatio * 100).toFixed(0)}%，结论不确定性偏高`
+    );
+  }
+
+  // 四年覆盖：2023–2026 理论上基本齐全，缺年必须带原因暴露出来，不能静默丢年
+  const incompleteCoverage = volunteers.filter(v => (v.missingYears?.length ?? 0) > 0);
+  if (incompleteCoverage.length > 0) {
+    const detail = incompleteCoverage
+      .slice(0, 5)
+      .map(v => {
+        const reasons = v.missingYears
+          .map(year => v.missingYearReasons?.[year] ?? '原因未知')
+          .join('；');
+        return `${v.name} 缺 ${v.missingYears.join('/')}（${reasons}）`;
+      })
+      .join('、');
+    warnings.push(
+      `2023–2026 四年覆盖不足 ${incompleteCoverage.length}/${total} 组：` +
+      `${detail}${incompleteCoverage.length > 5 ? ' 等' : ''}`
+    );
+  }
+  if (maxGroupsOneSchool > PLAN_CONSTRAINTS.maxGroupsPerSchool) {
+    const offenders = [...groupCounts.entries()].filter(([, n]) => n > PLAN_CONSTRAINTS.maxGroupsPerSchool);
+    warnings.push(
+      `每校专业组上限 ${PLAN_CONSTRAINTS.maxGroupsPerSchool} 被突破：` +
+      offenders.map(([name, n]) => `${name}=${n}组`).join('、')
+    );
+  }
+  // 生成期记录的方案级告警（如候选不足放宽上限）一并带入
+  const planIssues = [...new Set(volunteers.flatMap(v => v.planIssues ?? []))];
+  warnings.push(...planIssues);
+
+  return {
+    errors,
+    warnings,
+    stats: {
+      total,
+      chongCount,
+      wenCount,
+      baoCount,
+      minBaoCount,
+      singleYearCount,
+      singleYearRatio,
+      distinctSchools,
+      maxGroupsOneSchool,
+    },
+  };
+}
+
+export class PlanValidationError extends Error {
+  readonly validation: PlanValidationResult;
+
+  constructor(validation: PlanValidationResult) {
+    super(`方案校验未通过，已拒绝导出：${validation.errors.join('；')}`);
+    this.name = 'PlanValidationError';
+    this.validation = validation;
+  }
+}
+
+/** 校验不通过时抛错（供导出与测试共用） */
+export function assertPlanExportable(
+  volunteers: VolunteerResult[],
+  meta: PlanExportMeta = {}
+): PlanValidationResult {
+  const validation = validatePlanForExport(volunteers, meta);
+  if (validation.errors.length > 0) throw new PlanValidationError(validation);
+  return validation;
+}
+
+async function exportToExcelModern(
+  volunteers: VolunteerResult[],
+  filename: string,
+  baseScore: number,
+  meta: PlanExportMeta = {},
+  validation: PlanValidationResult = validatePlanForExport(volunteers, meta)
+): Promise<void> {
   const ExcelJS = (await import('exceljs')).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = '智能志愿推荐系统';
@@ -1552,6 +1949,8 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
   const mainSheet = workbook.addWorksheet('志愿方案');
   const summarySheet = workbook.addWorksheet('分析汇总');
   
+  // 列顺序即导出文件的复核顺序：先定位“哪所学校/哪个校区/哪个专业组”，
+  // 再看分数与位次，最后看推荐与告警。
   mainSheet.columns = [
     { key: 'index', width: 10 },
     { key: 'tier', width: 10 },
@@ -1560,11 +1959,23 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
     { key: 'nature', width: 12 },
     { key: 'province', width: 10 },
     { key: 'name', width: 30 },
-    { key: 'subject', width: 15 },
-    { key: 'score2026', width: 12 },
-    { key: 'score2025', width: 12 },
-    { key: 'score2024', width: 12 },
-    { key: 'score2023', width: 12 },
+    { key: 'campus', width: 24 },
+    { key: 'groupCode', width: 16 },
+    { key: 'subject', width: 18 },
+    { key: 'subjectRaw', width: 16 },
+    { key: 'batchType', width: 14 },
+    { key: 'refScore', width: 14 },
+    { key: 'score2026', width: 20 },
+    { key: 'score2025', width: 20 },
+    { key: 'score2024', width: 20 },
+    { key: 'score2023', width: 20 },
+    { key: 'dataYears', width: 16 },
+    { key: 'dataYearCount', width: 10 },
+    { key: 'missingYears', width: 16 },
+    { key: 'missingReason', width: 40 },
+    { key: 'candidateRank', width: 12 },
+    { key: 'schoolRank', width: 14 },
+    { key: 'rankDiff', width: 10 },
     { key: 'majors', width: 60 },
     { key: 'reason', width: 50 },
     { key: 'warnings', width: 50 },
@@ -1593,61 +2004,15 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
     },
   };
   
-  const headers = [
-    '志愿序号', '志愿档次', '录取概率', '院校层次', '院校性质', '省份', '院校名称',
-    '科目要求', '2026投档线', '2025投档线', '2024投档线', '2023投档线', '推荐专业', '推荐理由', '警告信息',
-  ];
+  const headers = PLAN_EXPORT_HEADERS;
   
-  const headerRow = mainSheet.addRow(headers);
+  const headerRow = mainSheet.addRow([...headers]);
   headerRow.eachCell((cell) => {
     Object.assign(cell, headerStyle);
   });
   
   for (const v of volunteers) {
-    const realMajors = v.matchedMajors || [];
-    
-    const formatMajor = (major: MajorScore) => {
-      const details: string[] = [`${major.major_name}`];
-      if (major.min_score) details.push(`${major.min_score}分`);
-      if (major.admission_probability !== undefined) details.push(`(${major.admission_probability}%)`);
-      return details.join('');
-    };
-    
-    const baoMajors = realMajors.filter(m => m.tier === '保').slice(0, 2);
-    const wenMajors = realMajors.filter(m => m.tier === '稳').slice(0, 2);
-    const chongMajors = realMajors.filter(m => m.tier === '冲').slice(0, 2);
-    
-    const formattedMajors: string[] = [];
-    if (baoMajors.length > 0) {
-      formattedMajors.push(`【保】${baoMajors.map(formatMajor).join('、')}`);
-    }
-    if (wenMajors.length > 0) {
-      formattedMajors.push(`【稳】${wenMajors.map(formatMajor).join('、')}`);
-    }
-    if (chongMajors.length > 0) {
-      formattedMajors.push(`【冲】${chongMajors.map(formatMajor).join('、')}`);
-    }
-    
-    const majorsText = formattedMajors.length > 0 ? formattedMajors.join('\n') : v.majorSuggestion || '';
-    const warningsText = v.warnings?.length > 0 ? v.warnings.join('; ') : '';
-    
-    const row = mainSheet.addRow([
-      v.index,
-      v.tier,
-      `${v.admissionProbability}%`,
-      v.level,
-      v.nature,
-      v.province,
-      v.name,
-      v.subjectText,
-      v.score2026 ?? '',
-      v.score2025 ?? '',
-      v.score2024 ?? '',
-      v.score2023 ?? '',
-      majorsText,
-      v.reason,
-      warningsText,
-    ]);
+    const row = mainSheet.addRow(buildPlanExportRow(v));
     
     const probStyle = getProbabilityStyle(v.admissionProbability);
     const tierStyle = getTierStyle(v.tier);
@@ -1669,15 +2034,14 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
         cell.font = { ...cell.font, bold: true, color: { argb: probStyle.font } };
       } else if (colNumber === 4) {
         cell.font = { ...cell.font, bold: levelStyle.bold, color: { argb: levelStyle.font } };
-      } else if (colNumber === 5) {
-        cell.alignment = { ...cell.alignment, horizontal: 'center' };
-      } else if (colNumber === 6) {
+      } else if (colNumber === 5 || colNumber === 6) {
         cell.alignment = { ...cell.alignment, horizontal: 'center' };
       } else if (colNumber === 7) {
         cell.font = { ...cell.font, bold: true };
-      } else if (colNumber === 8) {
+      } else if (colNumber === 8 || colNumber === 9 || colNumber === 10 || colNumber === 11 || colNumber === 12) {
         cell.alignment = { ...cell.alignment, horizontal: 'center' };
-      } else if (colNumber >= 9 && colNumber <= 12) {
+        cell.font = { ...cell.font, size: 10 };
+      } else if (colNumber >= 13 && colNumber <= 24) {
         cell.alignment = { ...cell.alignment, horizontal: 'center' };
         cell.font = { ...cell.font, size: 10 };
       }
@@ -1715,15 +2079,83 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
     else probDistribution['低(<30%)']++;
   });
   
-  const summaryData = [
+  const strategyConfig = STRATEGY_CONFIGS[meta.strategy ?? '稳妥'];
+  const province = volunteers[0]?.province ?? '海南';
+  const batchLine = getBatchLine(province, REFERENCE_YEAR);
+  const singleYearText = validation.stats.singleYearCount;
+  const validationText = validation.errors.length > 0
+    ? `未通过：${validation.errors.join('；')}`
+    : validation.warnings.length > 0
+    ? `通过（${validation.warnings.length} 项告警）`
+    : '通过';
+
+  // 四年覆盖率验收项：2023–2026 理论上基本齐全，缺年必须带原因列出
+  const fourYearFull = volunteers.filter(v => (v.missingYears?.length ?? 0) === 0).length;
+  const fourYearRatio = totalCount > 0 ? fourYearFull / totalCount : 0;
+  const fourYearIncomplete = volunteers
+    .filter(v => (v.missingYears?.length ?? 0) > 0)
+    .map(v => ({
+      name: v.name,
+      missingYears: v.missingYears,
+      missingReasons: v.missingYears
+        .map(year => v.missingYearReasons?.[year] ?? '原因未知')
+        .join('；'),
+    }));
+
+  const summaryData: Array<{ label: string; value: string; percentage: string }> = [
     { label: '考生信息', value: '', percentage: '' },
     { label: '基准分数', value: `${baseScore}分`, percentage: '' },
     { label: '志愿数量', value: `${totalCount}个`, percentage: '' },
+    { label: '', value: '', percentage: '' },
+    { label: '方案参数（策略）', value: '', percentage: '' },
+    { label: '目标年份', value: `${TARGET_YEAR}年`, percentage: '' },
+    { label: '等效分基准年', value: `${REFERENCE_YEAR}年`, percentage: '' },
+    { label: '志愿策略', value: strategyConfig.name, percentage: '' },
+    {
+      label: '冲/稳/保目标比例',
+      value: `${Math.round(strategyConfig.chongRatio * 100)}%/${Math.round(strategyConfig.wenRatio * 100)}%/${Math.round(strategyConfig.baoRatio * 100)}%`,
+      percentage: '',
+    },
+    {
+      label: '分档概率阈值',
+      value: `稳≥${strategyConfig.wenThreshold}% 保≥${strategyConfig.baoThreshold}%`,
+      percentage: '',
+    },
+    {
+      label: '分数跨度',
+      value: typeof meta.scoreRange === 'number' ? `${meta.scoreRange}分` : '不可用',
+      percentage: '',
+    },
+    {
+      label: '本科批线',
+      value: batchLine !== null ? `${batchLine}分（${REFERENCE_YEAR}）` : '不可用',
+      percentage: '',
+    },
+    { label: '', value: '', percentage: '' },
+    { label: '数据口径', value: '', percentage: '' },
+    { label: '投档线口径', value: '院校最低投档分（按校区+专业组分别取最低）', percentage: '' },
+    { label: '专业分口径', value: '专业最低投档分（仅用于推荐专业，不与院校最低分混用）', percentage: '' },
+    { label: '投档线年份', value: HISTORY_YEARS.join('/'), percentage: '' },
+    { label: '一分一段表年份', value: SCORE_DISTRIBUTION_YEARS.join('/'), percentage: '' },
+    { label: '单年数据志愿', value: `${singleYearText}个`, percentage: `${(validation.stats.singleYearRatio * 100).toFixed(1)}%` },
+    {
+      label: '四年覆盖率(2023-2026)',
+      value: `${fourYearFull}/${totalCount}组`,
+      percentage: `${(fourYearRatio * 100).toFixed(1)}%`,
+    },
+    ...fourYearIncomplete.map(item => ({
+      label: '缺年原因',
+      value: `${item.name}：缺 ${item.missingYears.join('/')}（${item.missingReasons}）`,
+      percentage: '',
+    })),
+    { label: '覆盖院校数', value: `${validation.stats.distinctSchools}所`, percentage: '' },
+    { label: '单校最多专业组', value: `${validation.stats.maxGroupsOneSchool}组`, percentage: '' },
     { label: '', value: '', percentage: '' },
     { label: '志愿档次分布', value: '', percentage: '' },
     { label: '冲志愿', value: `${chongCount}个`, percentage: `${((chongCount / totalCount) * 100).toFixed(1)}%` },
     { label: '稳志愿', value: `${wenCount}个`, percentage: `${((wenCount / totalCount) * 100).toFixed(1)}%` },
     { label: '保志愿', value: `${baoCount}个`, percentage: `${((baoCount / totalCount) * 100).toFixed(1)}%` },
+    { label: '保底下限', value: `${validation.stats.minBaoCount}个`, percentage: '' },
     { label: '', value: '', percentage: '' },
     { label: '院校层次分布', value: '', percentage: '' },
     ...Object.entries(levelCounts).map(([level, count]) => ({
@@ -1738,8 +2170,13 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
       value: `${count}个`,
       percentage: `${((count / totalCount) * 100).toFixed(1)}%`,
     })),
+    { label: '', value: '', percentage: '' },
+    { label: '约束校验', value: '', percentage: '' },
+    { label: '校验结果', value: validationText, percentage: '' },
+    ...validation.warnings.map(warning => ({ label: '告警', value: warning, percentage: '' })),
   ];
   
+  const sectionTitles = ['考生信息', '方案参数（策略）', '数据口径', '志愿档次分布', '院校层次分布', '录取概率分布', '约束校验'];
   summaryData.forEach((data) => {
     const row = summarySheet.addRow([data.label, data.value, data.percentage, '', '', '', '']);
     
@@ -1747,7 +2184,7 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
       Object.assign(cell, normalStyle);
     });
     
-    const isSectionTitle = ['考生信息', '志愿档次分布', '院校层次分布', '录取概率分布'].includes(data.label);
+    const isSectionTitle = sectionTitles.includes(data.label);
     if (isSectionTitle) {
       for (let i = 1; i <= 7; i++) {
         const cell = row.getCell(i);
@@ -1758,6 +2195,9 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
     } else if (data.label) {
       row.getCell(1).font = { ...row.getCell(1).font, bold: true };
       row.getCell(2).font = { ...row.getCell(2).font, bold: true };
+      if (data.label === '告警' || data.label === '校验结果') {
+        row.getCell(2).font = { ...row.getCell(2).font, color: { argb: 'B45309' } };
+      }
     }
   });
   
@@ -1776,20 +2216,34 @@ async function exportToExcelModern(volunteers: VolunteerResult[], filename: stri
   URL.revokeObjectURL(url);
 }
 
-export function exportToExcel(volunteers: VolunteerResult[], filename: string, candidateScore?: number): void {
+export function exportToExcel(
+  volunteers: VolunteerResult[],
+  filename: string,
+  candidateScore?: number,
+  meta: PlanExportMeta = {}
+): void {
   // 必须使用考生本人分数，而不是第一条志愿的参考分，
   // 否则导出文件中的分数信息会与用户输入不符。
   const baseScore = candidateScore ?? (volunteers[0]?.refScore || 0);
-  
-  exportToExcelModern(volunteers, filename, baseScore).catch(async error => {
+
+  // 导出前校验：结构性错误（档位不单调、档内等效线非降序、专业组重复）
+  // 直接拒绝导出，避免把自相矛盾、无法复核的方案交出去。
+  const validation = assertPlanExportable(volunteers, { ...meta, candidateScore: baseScore });
+  if (validation.warnings.length > 0) {
+    console.warn('[export] 方案约束告警：', validation.warnings);
+  }
+
+  exportToExcelModern(volunteers, filename, baseScore, meta, validation).catch(async error => {
     console.error('Excel导出失败:', error);
     
     const XLSX = await import('xlsx');
     const workbook = XLSX.utils.book_new();
     
     const data = [
-      ['志愿序号', '志愿档次', '录取概率', '分数趋势', '趋势值(%)', '波动系数(%)', '院校层次', '院校性质', '省份', '院校名称', '科目要求', 
-       '2026投档线', '2025投档线', '2024投档线', '2023投档线', 
+      ['志愿序号', '志愿档次', '录取概率', '分数趋势', '趋势值(%)', '波动系数(%)', '院校层次', '院校性质', '省份', '院校名称',
+       '校区/地区', '院校专业组代码', '科目要求',
+       '2026投档线（院校最低分）', '2025投档线（院校最低分）',
+       '2024投档线（院校最低分）', '2023投档线（院校最低分）',
        '推荐专业（保）', '推荐专业（稳）', '推荐专业（冲）',
        '保-专业详情', '稳-专业详情', '冲-专业详情',
        '推荐理由', '警告信息'],
@@ -1836,6 +2290,8 @@ export function exportToExcel(volunteers: VolunteerResult[], filename: string, c
         v.nature,
         v.province,
         v.name,
+        v.campusName || '不可用',
+        v.code || '不可用',
         v.subjectText,
         v.score2026 !== null ? String(v.score2026) : '',
         v.score2025 !== null ? String(v.score2025) : '',
@@ -1865,11 +2321,13 @@ export function exportToExcel(volunteers: VolunteerResult[], filename: string, c
       { wch: 12 },
       { wch: 10 },
       { wch: 30 },
+      { wch: 24 },
+      { wch: 16 },
       { wch: 15 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 12 },
+      { wch: 20 },
+      { wch: 20 },
+      { wch: 20 },
+      { wch: 20 },
       { wch: 45 },
       { wch: 45 },
       { wch: 45 },
