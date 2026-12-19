@@ -275,3 +275,53 @@ describe('730 分 30 志愿方案约束验收（合成数据，仅验证约束�
     }
   });
 });
+
+describe('真实哈工程 4 组夹具：同校多组不得超限', () => {
+  // 2026 投档线取自 730 分投产后导出（04–07 = 722/730/720/717），
+  // 组代码未在导出中提供，使用 HL2026-04…07 作为夹具唯一键。
+  const harbinGroups = (): SchoolScore[] =>
+    [
+      ['(04)', 'HL2026-04', 722],
+      ['(05)', 'HL2026-05', 730],
+      ['(06)', 'HL2026-06', 720],
+      ['(07)', 'HL2026-07', 717],
+    ].map(([groupNumber, code, score]) => ({
+      code: code as string,
+      name: `哈尔滨工程大学${groupNumber}`,
+      schoolName: '哈尔滨工程大学',
+      batchType: '本科普通批',
+      subject: 54,
+      subject_requirement: '54',
+      province: '海南',
+      level: '211',
+      nature: '公办',
+      region: '海南',
+      score2026: score as number,
+      score2025: null,
+      score2024: null,
+      score2023: null,
+      groupNumber: groupNumber as string,
+      missingYears: [2023, 2024, 2025],
+      missingYearReasons: { 2023: '源数据无该年记录', 2024: '源数据无该年记录', 2025: '源数据无该年记录' },
+    }));
+
+  const otherSchools = (): SchoolScore[] =>
+    [0, 1, 2, 3, 4, 5, 6, 7].map(index => group(
+      `对照${index}大学(01)`,
+      `CTRL-${index}`,
+      `对照${index}大学`,
+      [752 - index * 6, 748 - index * 6, 744 - index * 6]
+    ));
+
+  it('候选充足时哈工程最多入选 2 个专业组', async () => {
+    const results = await filterSchoolsAsync(
+      [...harbinGroups(), ...otherSchools()],
+      730, 15, 54, 6, [], [], [], [], '稳妥', [], [], [], '海南'
+    );
+
+    const harbinCount = results.filter(r => r.schoolName === '哈尔滨工程大学').length;
+    expect(harbinCount).toBeLessThanOrEqual(2);
+    expect(results.length).toBe(6);
+    expect(results.every(r => r.planIssues.length === 0)).toBe(true);
+  });
+});

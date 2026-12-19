@@ -51,6 +51,13 @@ export function stripGroupNumberSuffix(groupName: string): string {
  * 只按 school_name 聚合会把同一所校的不同校区混成一个专业组，
  * 且 2026 行与历史行对不上、历史整段丢失。这里统一以 group_name 为准，
  * 仅当 group_name 明显不含校名（如 `专业组（01）`）时才回退 school_name。
+ *
+ * 已知边界（宽松键，后续切 group_uid）：
+ * 当前键 = 含校区校名 + 专业组序号，**不包含 subject_code / 选科要求**。
+ * 若某院校同一校区在同一年调整了组号或选科要求（同组号换了选科），
+ * 历史仍会被挂到新的专业组上。已知约 470 个组存在选科变化，
+ * 在数据层下发稳定 `group_uid`（src/utils/dataUtils.ts 的 groupUid 字段）
+ * 之前，这里只能保证“校区 + 组号”级别不串组，不保证选科维度不串。
  */
 export function resolveAdmissionSchoolName(
   schoolName: string | null | undefined,

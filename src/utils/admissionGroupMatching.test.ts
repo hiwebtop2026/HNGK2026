@@ -66,6 +66,13 @@ const row = (
   province: '海南',
 });
 
+// 口径说明：2023–2025 数值全部取自仓库根目录 admission_scores_data.json；
+// 2026 数值只使用三份导出中可逐条核对的：大连理工(02)=753、盘锦(02)=675、
+// 华电北京(04)=730、哈工程 04–07=722/730/720/717。
+// 评审核对提到的“盘锦 674/662、保定 652/655”在本环境没有对应快照文件可校验，
+// 因此未写入夹具（674/652 是 2025 年盘锦(01)/保定(01) 的真实值，与 2026 无关），
+// 等提供权威 2026 快照后再校准。
+
 // 大连理工：主校区与盘锦校区共用同一个 group_number「(02)」，
 // 2023–2025 的 school_name 均为母体校名，2026 起 school_name 带校区。
 const DALIAN_ROWS: Row[] = [
@@ -79,7 +86,6 @@ const DALIAN_ROWS: Row[] = [
   row(2025, '054902', '大连理工大学(盘锦校区)(02)', '大连理工大学', '(02)', 673),
   row(2026, '043602', '大连理工大学(02)', '大连理工大学', '(02)', 753),
   row(2026, '054602', '大连理工大学(盘锦校区)(02)', '大连理工大学(盘锦校区)', '(02)', 675),
-  row(2026, '054601', '大连理工大学(盘锦校区)(01)', '大连理工大学(盘锦校区)', '(01)', 674),
 ];
 
 // 华北电力：2023–2025 school_name 为「华北电力大学」，2026 起带校区；
@@ -88,14 +94,21 @@ const NCEPU_ROWS: Row[] = [
   row(2023, '004904', '华北电力大学(北京)(04)', '华北电力大学', '(04)', 660),
   row(2024, '004904', '华北电力大学(北京)(04)', '华北电力大学', '(04)', 664),
   row(2025, '004904', '华北电力大学(北京)(04)', '华北电力大学', '(04)', 671),
-  row(2025, '004902', '华北电力大学(北京)(02)', '华北电力大学', '(02)', 668),
-  row(2025, '015702', '华北电力大学(保定)(02)', '华北电力大学', '(02)', 670),
+  row(2026, '015704', '华北电力大学(保定)(04)', '华北电力大学(保定)', '(04)', 667),
   row(2026, '004904', '华北电力大学(北京)(04)', '华北电力大学(北京)', '(04)', 730),
-  row(2026, '004902', '华北电力大学(北京)(02)', '华北电力大学(北京)', '(02)', 702),
-  row(2026, '015702', '华北电力大学(保定)(02)', '华北电力大学(保定)', '(02)', 652),
 ];
 
-const ALL_ROWS = [...DALIAN_ROWS, ...NCEPU_ROWS];
+// 哈工程：730 分投产后导出里同一院校进了 4 个专业组（04–07），且都只有 2026 一年数据。
+// 2026 投档线取自该导出（722/730/720/717）；组代码未在导出中提供，
+// 这里用 HL2026-04…07 作为夹具唯一键，不代表真实 group_code。
+const HARBIN_ROWS: Row[] = [
+  row(2026, 'HL2026-04', '哈尔滨工程大学(04)', '哈尔滨工程大学', '(04)', 722),
+  row(2026, 'HL2026-05', '哈尔滨工程大学(05)', '哈尔滨工程大学', '(05)', 730),
+  row(2026, 'HL2026-06', '哈尔滨工程大学(06)', '哈尔滨工程大学', '(06)', 720),
+  row(2026, 'HL2026-07', '哈尔滨工程大学(07)', '哈尔滨工程大学', '(07)', 717),
+];
+
+const ALL_ROWS = [...DALIAN_ROWS, ...NCEPU_ROWS, ...HARBIN_ROWS];
 
 const byYear = (year: number) => ALL_ROWS.filter(r => r.year === year);
 
@@ -186,17 +199,17 @@ describe('问题 2：校名带不带校区后缀都必须接上历史（华北�
     expect(refScoreOf(beijing!)).toBe(699);
   });
 
-  it('北京 (02) 与保定 (02) 共用组号但不得互相覆盖', async () => {
+  it('北京 (04) 与保定 (04) 共用组号但不得互相覆盖', async () => {
     const groups = await loadSchoolDataFromSupabase('海南');
-    const beijing = findGroup(groups, '华北电力大学(北京)(02)');
-    const baoding = findGroup(groups, '华北电力大学(保定)(02)');
+    const beijing = findGroup(groups, '华北电力大学(北京)(04)');
+    const baoding = findGroup(groups, '华北电力大学(保定)(04)');
 
     expect(beijing).toBeDefined();
     expect(baoding).toBeDefined();
-    expect(beijing!.score2025).toBe(668);
-    expect(baoding!.score2025).toBe(670);
-    expect(beijing!.score2026).toBe(702);
-    expect(baoding!.score2026).toBe(652);
+    // 保定 (04) 2026 投档线 667（取自 697 分导出），不得覆盖北京 (04) 的 730
+    expect(baoding!.score2026).toBe(667);
+    expect(beijing!.score2026).toBe(730);
+    expect(beijing!.score2025).toBe(671);
   });
 
   it('同一专业组不得重复出现（2026 与历史年份必须合并为一条）', async () => {
@@ -204,6 +217,36 @@ describe('问题 2：校名带不带校区后缀都必须接上历史（华北�
     const beijing = groups.filter(g => g.name === '华北电力大学(北京)(04)');
 
     expect(beijing).toHaveLength(1);
+  });
+});
+
+describe('P0：缓存键版本化（上线后不得继续返回修复前聚合结果）', () => {
+  it('旧版 loadSchoolData 键会被清掉，读取不命中 673 的旧快照', async () => {
+    const legacyKey = 'gaokao_cache:loadSchoolData:["海南"]';
+    const stale = [{
+      code: '043502',
+      name: '大连理工大学(02)',
+      subject: 54,
+      subject_requirement: '54',
+      province: '海南',
+      level: '985',
+      nature: '公办',
+      region: '海南',
+      score2026: 753,
+      score2025: 673,
+      score2024: 670,
+      score2023: 717,
+      groupNumber: '(02)',
+      planCount: null,
+    }];
+    localStorage.setItem(legacyKey, JSON.stringify({ data: stale, timestamp: Date.now() }));
+
+    const groups = await loadSchoolDataFromSupabase('海南');
+    const main = groups.find(g => g.name === '大连理工大学(02)')!;
+
+    expect(main.score2025).toBe(745);
+    expect(localStorage.getItem(legacyKey)).toBeNull();
+    expect(localStorage.getItem('gaokao_cache:loadSchoolData:v2:["海南"]')).not.toBeNull();
   });
 });
 
@@ -278,6 +321,30 @@ function getDataYearsOf(group: {
     .filter(([, score]) => typeof score === 'number' && (score as number) > 0)
     .map(([year]) => year as number);
 }
+
+describe('真实哈工程 4 组夹具（单年数据、同校多组）', () => {
+  it('4 个专业组各自独立，且缺年原因均为「源数据无该年记录」', async () => {
+    const groups = await loadSchoolDataFromSupabase('海南');
+    const harbin = groups.filter(g => g.schoolName === '哈尔滨工程大学');
+
+    expect(harbin.map(g => g.groupNumber).sort()).toEqual(['(04)', '(05)', '(06)', '(07)']);
+    expect(harbin.map(g => g.score2026).sort((a, b) => (b ?? 0) - (a ?? 0))).toEqual([730, 722, 720, 717]);
+
+    for (const group of harbin) {
+      expect(group.missingYears).toEqual([2023, 2024, 2025]);
+      expect(group.missingYearReasons?.[2023]).toBe('源数据无该年记录');
+    }
+  });
+
+  it('覆盖率统计把 4 个组都算作不完整，并给出缺年年份', async () => {
+    const groups = await loadSchoolDataFromSupabase('海南');
+    const coverage = getYearCoverage(groups);
+    const harbinIncomplete = coverage.incomplete.filter(item => item.name.startsWith('哈尔滨工程大学'));
+
+    expect(harbinIncomplete).toHaveLength(4);
+    expect(harbinIncomplete.every(item => item.missingYears.length === 3)).toBe(true);
+  });
+});
 
 describe('730 分下两条症状志愿的档位结果（等效线口径一致后）', () => {
   it('华电北京 (04)：等效线 699，档位「保」；大连理工 (02)：等效线 748', async () => {
