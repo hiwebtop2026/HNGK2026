@@ -12,7 +12,7 @@ import { getBatchLine } from '../config/batchLines';
 import { scoreDistributionService, type ScoreDistribution } from '../services/scoreDistributionService';
 import { getUniversityWebsite } from '../data/universityWebsites';
 import { normalizeSchoolName as extractSchoolNameKey, normalizeSchoolKey, resolveAdmissionSchoolName, toBaseSchoolName } from '../lib/schoolName';
-import { aggregateSchoolMinScores, collectMinScoreDiffs, resolveYearlyMinScores, type YearlyMinScore } from './schoolStatsFallback';
+import { STATS_FALLBACK_YEARS, aggregateSchoolMinScores, buildNormalSchoolMinScores, collectMinScoreDiffs, resolveYearlyMinScores, type YearlyMinScore } from './schoolStatsFallback';
 import { startShadowCompare } from '../services/shadowCompareService';
 export type { SchoolScore, MajorRecommendation };
 
@@ -1146,6 +1146,17 @@ export async function filterSchoolsWithMajors(
   }
   const schoolMinStats = aggregateSchoolMinScores(statsRows);
 
+  // 校级最低分的特殊类型剔除：从 admission_scores 组行按「校名+年份」取普通类型最低分，
+  // 避免统计表 min 被中外合作/专项这类低分（如大连理工 640）拉低。
+  let yearlyRows: Awaited<ReturnType<typeof admissionScoreService.getSchoolYearlyScores>> = [];
+  try {
+    yearlyRows = await admissionScoreService.getSchoolYearlyScores(statSchoolNames, [...STATS_FALLBACK_YEARS]);
+  } catch (error) {
+    if (import.meta.env.DEV) console.warn('[plan] 读取院校年度组行失败，特殊类型无法剔除:', error);
+    yearlyRows = [];
+  }
+  const normalSchoolMins = buildNormalSchoolMinScores(yearlyRows);
+
   // L2 影子双读（默认关闭）：把本次方案用到的专业组快照交给影子对比。
   // 只读、fire-and-forget，不 await、不缓存、不参与后续任何计算；
   // flag 未开启时 startShadowCompare 直接返回，不会发出任何新路径请求。
@@ -1241,6 +1252,7 @@ export async function filterSchoolsWithMajors(
         schoolName: resolveAdmissionSchoolName(s.schoolName, s.name),
         detail: { 2023: s.score2023, 2024: s.score2024, 2025: s.score2025 },
         stats: schoolMinStats,
+        normalMin: normalSchoolMins,
       }),
       planIssues,
       website: getUniversityWebsite(s.name),
@@ -1736,7 +1748,9 @@ export function buildPlanExportRow(v: VolunteerResult): Array<string | number> {
   const sourceOf = (year: number): string => {
     const entry = minScoreByYear.get(year);
     if (entry?.source === 'stats') return '统计表(校级)';
+    if (entry?.source === 'stats_excluding_special') return '统计表(剔除特殊类型)';
     if (entry?.source === 'detail') return '明细';
+    if (entry?.source === 'detail_excluding_special') return '明细(剔除特殊类型)';
     const detail = detailOf(year);
     return typeof detail === 'number' && detail > 0 ? '明细' : '不可用';
   };
@@ -1745,8 +1759,20 @@ export function buildPlanExportRow(v: VolunteerResult): Array<string | number> {
     .join('; ');
   // 2023–2025 统计表与明细不一致时，把差值写进导出，便于外部复核口径切换
   const scoreDiffText = (v.schoolMinScores ?? [])
-    .filter(item => item.source === 'stats' && typeof item.delta === 'number' && item.delta !== 0)
-    .map(item => `${item.year}年:统计${item.score}/明细${item.detailScore ?? '不可用'}(差${item.delta > 0 ? '+' : ''}${item.delta})`)
+    .filter(item =>
+      item.source !== 'unavailable' &&
+      ((typeof item.delta === 'number' && item.delta !== 0) || typeof item.excludedSpecialScore === 'number')
+    )
+    .map(item => {
+      const parts: string[] = [];
+      if (typeof item.delta === 'number' && item.delta !== 0) {
+        parts.push(`明细${item.detailScore ?? '不可用'}/统计${item.delta + (item.detailScore ?? 0)}(差${item.delta > 0 ? '+' : ''}${item.delta})`);
+      }
+      if (typeof item.excludedSpecialScore === 'number') {
+        parts.push(`已剔除特殊类型${item.excludedSpecialScore}`);
+      }
+      return `${item.year}年:${parts.join(',')}`;
+    })
     .join('; ') || '无差异';
 
   return [
@@ -2321,7 +2347,7 @@ export function exportToExcel(
   if (minScoreDiffs.length > 0) {
     console.warn(
       `[export] 院校最低分口径差异（统计表优先，共 ${minScoreDiffs.length} 处）：`,
-      minScoreDiffs.map(item => `${item.name} ${item.year}年 统计${item.stats}/明细${item.detail ?? '不可用'}(${item.delta > 0 ? '+' : ''}${item.delta})`).join('；')
+      minScoreDiffs.map(item => `${item.name} ${item.year}年 明细${item.detail ?? '不可用'}/统计${item.stats ?? '不可用'}${item.delta !== 0 ? `(差${item.delta > 0 ? '+' : ''}${item.delta})` : ''}${item.excludedSpecialScore !== null ? `，已剔除特殊类型${item.excludedSpecialScore}` : ''}`).join('；')
     );
   }
 

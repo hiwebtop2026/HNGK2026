@@ -253,7 +253,7 @@ export const admissionScoreService = {
       pageSize: 500,
       fetchPage: async (from, to) =>
         await supabase!
-          .from(TABLES.ADMISSION_SCORES)
+          .from('admission_scores')
           .select('school_name,year,score,group_name,batch_type')
           .in('school_name', names)
           .in('year', targetYears)

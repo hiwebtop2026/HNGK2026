@@ -131,9 +131,21 @@ beforeEach(() => {
     score_distribution: [],
     // 统计表：每行一个 school_code（逐年变化），用于导出院校最低分兜底
     admission_score_stats: [
-      { school_name: '大连理工大学', school_code: '0428', years_count: 1, min_score: 670, max_score: 670, avg_score: 670, score_2023: 670, score_2024: null, score_2025: null },
+      // 统计表 2023 min=640：来自中外合作，需要被剔除后才能当院校最低分
+      { school_name: '大连理工大学', school_code: '0428', years_count: 1, min_score: 640, max_score: 640, avg_score: 640, score_2023: 640, score_2024: null, score_2025: null },
       { school_name: '大连理工大学', school_code: '0432', years_count: 1, min_score: 682, max_score: 682, avg_score: 682, score_2023: null, score_2024: 682, score_2025: null },
       { school_name: '大连理工大学', school_code: '0435', years_count: 1, min_score: 674, max_score: 674, avg_score: 674, score_2023: null, score_2024: null, score_2025: 674 },
+    ],
+    // 组行明细：用于剔除中外合作/特殊类型，以及核对统计表差异
+    admission_scores: [
+      { school_name: '大连理工大学', year: 2023, score: 717, group_name: '大连理工大学(02)', batch_type: '本科普通批' },
+      { school_name: '大连理工大学', year: 2023, score: 670, group_name: '大连理工大学(盘锦校区)(01)', batch_type: '本科普通批' },
+      { school_name: '大连理工大学', year: 2023, score: 640, group_name: '大连理工大学(中外合作办学)(05)', batch_type: '本科普通批' },
+      { school_name: '大连理工大学', year: 2024, score: 739, group_name: '大连理工大学(02)', batch_type: '本科普通批' },
+      { school_name: '大连理工大学', year: 2024, score: 670, group_name: '大连理工大学(盘锦校区)(02)', batch_type: '本科普通批' },
+      { school_name: '大连理工大学', year: 2025, score: 745, group_name: '大连理工大学(02)', batch_type: '本科普通批' },
+      { school_name: '大连理工大学', year: 2025, score: 673, group_name: '大连理工大学(盘锦校区)(02)', batch_type: '本科普通批' },
+      { school_name: '大连理工大学', year: 2025, score: 640, group_name: '大连理工大学(中外合作办学)(05)', batch_type: '本科普通批' },
     ],
     major_scores: [
       major('大连理工大学', '计算机类', '(02)', 750),
@@ -167,16 +179,23 @@ describe('专业最低分按「校区 + 专业组」对齐', () => {
     expect(panjin!.matchedMajors.some(m => m.min_score === 750)).toBe(false);
   });
 
-  it('统计表只补导出院校最低分，组级投档线与等效线仍取明细', async () => {
+  it('明细优先：组级线与等效线只用 admission_scores，统计表只补充缺年并剔除中外合作', async () => {
     const results = await filterSchoolsAsync(centralSouth(), 730, 15, 54, 2, [], [], [], [], '稳妥', [], [], [], '海南');
     const main = results.find(r => r.name === '大连理工大学(02)')!;
 
-    // 组级等效线仍由明细的 753/745/739 决定，不受统计表 670/682/674 影响
+    // 组级等效线仍由明细的 753/745/739 决定，不受统计表 640/682/674 影响
     expect(main.refScore).toBe(748);
 
     const byYear = Object.fromEntries((main.schoolMinScores ?? []).map(item => [item.year, item]));
-    expect(byYear[2024]).toMatchObject({ score: 682, source: 'stats', detailScore: 739, delta: -57 });
-    expect(byYear[2023]).toMatchObject({ score: 670, source: 'stats', detailScore: null });
+    // 明细有值的年份保留明细值，只记录与统计表的差异
+    expect(byYear[2024]).toMatchObject({ score: 739, source: 'detail', delta: -57 });
+    expect(byYear[2025]).toMatchObject({ score: 745, source: 'detail', delta: -71, excludedSpecialScore: 640 });
+    // 明细缺 2023 → 用统计表补充，但 640 是中外合作，必须剔除后取普通最低 670
+    expect(byYear[2023]).toMatchObject({
+      score: 670,
+      source: 'stats_excluding_special',
+      excludedSpecialScore: 640,
+    });
   });
 
   it('本校区没有专业数据时宁可为空，也不跨校区借用盘锦的专业分', async () => {

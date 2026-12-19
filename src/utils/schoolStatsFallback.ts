@@ -20,7 +20,12 @@ import type { SchoolScoreStats } from '../services/admissionScoreService';
  * 导出时会在「投档线来源」列标注「统计表(校级)」。
  */
 
-export type MinScoreSource = 'detail' | 'stats' | 'stats_excluding_special' | 'unavailable';
+export type MinScoreSource =
+  | 'detail'
+  | 'detail_excluding_special'
+  | 'stats'
+  | 'stats_excluding_special'
+  | 'unavailable';
 
 export interface YearlyMinScore {
   year: number;
@@ -210,44 +215,52 @@ export function resolveYearlyMinScores(params: {
     const rawDetail = params.detail[year];
     const detailScore = typeof rawDetail === 'number' && rawDetail > 0 ? rawDetail : null;
     const statsScore = statsScores[year];
-    const hasStats = typeof statsScore === 'number' && statsScore > 0;
+    const statsValue = typeof statsScore === 'number' && statsScore > 0 ? statsScore : null;
     const normalEntry = normalScores[year];
     const normalScore = normalEntry?.normal ?? null;
     const specialScore = normalEntry?.special ?? null;
-    const deltaOf = (value: number | null) =>
-      value !== null && detailScore !== null ? value - detailScore : null;
 
-    // 统计表最低分低于“剔除特殊类型后的最低分”，说明该最小值来自中外合作/专项，
-    // 不能直接当院校最低分：改用普通类型最低分，并把被剔除的分数记下来。
-    if (hasStats && normalScore !== null && (statsScore as number) < normalScore) {
+    // 口径：明细（admission_scores 组行）是唯一组级来源，两者冲突时保留明细值，
+    // 只把统计表差值记录下来（delta = 统计 - 明细），不静默覆盖。
+    if (detailScore !== null) {
       return {
         year,
-        score: normalScore,
-        source: 'stats_excluding_special' as const,
+        score: detailScore,
+        source: 'detail' as const,
         detailScore,
-        delta: deltaOf(normalScore),
-        excludedSpecialScore: statsScore as number,
-      };
-    }
-
-    if (hasStats) {
-      return {
-        year,
-        score: statsScore as number,
-        source: 'stats' as const,
-        detailScore,
-        delta: deltaOf(statsScore as number),
+        delta: statsValue === null ? null : statsValue - detailScore,
         excludedSpecialScore: specialScore,
       };
     }
 
-    const fallback = normalScore ?? detailScore;
-    if (fallback !== null) {
+    // 明细缺该年时才用校级补充，并优先剔除中外合作/专项等特殊类型：
+    // 统计表 min 若低于“普通类型最低分”，说明它来自特殊类型，不能直接当院校最低分。
+    if (statsValue !== null && normalScore !== null && statsValue < normalScore) {
       return {
         year,
-        score: fallback,
-        source: 'detail' as const,
-        detailScore,
+        score: normalScore,
+        source: 'stats_excluding_special' as const,
+        detailScore: null,
+        delta: null,
+        excludedSpecialScore: statsValue,
+      };
+    }
+    if (statsValue !== null) {
+      return {
+        year,
+        score: statsValue,
+        source: 'stats' as const,
+        detailScore: null,
+        delta: null,
+        excludedSpecialScore: specialScore,
+      };
+    }
+    if (normalScore !== null) {
+      return {
+        year,
+        score: normalScore,
+        source: 'detail_excluding_special' as const,
+        detailScore: null,
         delta: null,
         excludedSpecialScore: specialScore,
       };
@@ -282,7 +295,7 @@ export function collectMinScoreDiffs(
 
   for (const item of items) {
     for (const entry of item.schoolMinScores ?? []) {
-      if (entry.source !== 'stats' && entry.source !== 'stats_excluding_special') continue;
+      if (entry.source === 'unavailable') continue;
       const hasDelta = typeof entry.delta === 'number' && entry.delta !== 0;
       const hasExclusion = typeof entry.excludedSpecialScore === 'number';
       if (!hasDelta && !hasExclusion) continue;
