@@ -39,3 +39,39 @@ L1 窗口操作记录 · 第二次（2026-12-19）
 命中项：____（未命中写「无」）
 触发时刻与证据文件：____________________
 处置：____________________
+
+==================================================================
+三、occ2 事件记录：步 1 段重复粘贴（2026-12-19，R1–R7 未命中）
+==================================================================
+现象：
+  · Q3-lite 时 agm_reader 不存在；
+  · 步 1 段被粘贴两次：第一遍基线 NULL → create role 成功；
+    第二遍基线显示 BASE_ROLE=agm_reader，create role 报 42710 already exists，
+    ON_ERROR_STOP 在该条中断，rc=3（psql 脚本错误码，非连接失败码 2）。
+  · 另发现 membership 提前出现：postgres → agm_reader，且 admin_option=t。
+    （该 membership 属 2.3 补授权的产物，因重复粘贴被提前执行；本窗口尚未到步 3。）
+
+定性：
+  · 未产生越权、未触碰数据；角色属性正确（rolsuper=f、rolbypassrls=f、
+    rolcanlogin=f、rolcreaterole=f），DEPENDENCIES=0（pg_shdepend 无依赖）。
+  · 步 1 的写入目标已达成，故 **occ2 步 1 按已通过记录，不重建角色**。
+
+处置（架构师 2026-12-19 裁定）：
+  · 执行 REVOKE ADMIN OPTION FOR agm_reader FROM postgres;
+    —— 仅撤 ADMIN OPTION，**保留 membership**（不走 DROP ROLE / 不重跑 2.3）。
+  · 预期：admin_option=false，set_option 保持 true（2.3 只需 SET，不需 ADMIN）。
+  · 复验：pg_has_role/postgres 侧的 admin=false、member=t、set=t。
+
+对后续步骤的影响（记录以备核对）：
+  · 步 2 的 2.3 段将出现 CAN_SET_BEFORE=true → DO 内 GRANT 自动跳过 →
+    CAN_SET_AFTER=true；属正常，不得据此判异常。
+  · 回滚段 4.5 仍按 MEMBER 判断，可正常撤销该 membership，无需改回滚脚本。
+
+v12 执行单需补的幂等判据（本轮签字包不改）：
+  · 步 1：BEGIN/COMMIT 包裹 + to_regrole 守卫（不存在才 CREATE）+ 属性断言；
+  · 步 1 幂等通过条件追加：membership 的 **admin_option=false**（若角色已存在且带
+    ADMIN OPTION，先 REVOKE ADMIN OPTION 再判通过，而非直接判失败或重建角色）；
+  · 步 2：policy 不存在才建；同名存在且定义一致则跳过；
+  · 步 4：to_regclass 守卫 + 已存在则校验 owner/reloptions/列数；
+  · 通用：基线非 NULL 时按属性/定义判定，不一律停。
+
