@@ -6,6 +6,28 @@
 -- 输出：section / item / value 三列，按 section 排序，可直接与
 --       data-governance/admission-scores-match-optimization-plan.md 的“实测值”对照。
 --
+-- 实测基准（2026-12-20 生产 SQL Editor 全量执行，快照 10,911 行；以本脚本输出为准）：
+--   0_meta       10911；2023 2966 / 2024 2422 / 2025 2565 / 2026 2958；普通批 10259 / 本科批 549 / A段 92 / 提前 11 / 未知 0
+--   1_uniqueness dup_year_group_code 0；dup_year_schoolkey_gno 115（extra 115）；dup_year_schoolname_gno 233；
+--                跨批次同组 115；跨批次异分 0；全列重复 0
+--   2_nulls      school_code_empty 3610（2026 2958）；group_number_empty 534；gno_underivable 537；非标准 118；
+--                subject_empty 276；非数字选科 261；plan_count_null 8119（2025 2565 / 2026 2958）；2023 0 值 110 / >0 2677
+--   3_source     6 位 10259；短码 115；HL 537（本科批 434，无组号 419）；HL 三年同分 121 / 可比 124；
+--                专业组N 118（本科批 15）；普通批组级三年同分键 1（沈阳工程学院(01)=583×3）
+--   4_campus     2026 含括号 49 行 / 18 校名；校区组 49；有 2025 分 21；有任何历史 24
+--   5_key        distinct 7630；跨年复用 2327；复用且校名不同 1803；四年复用 156；前缀不一致 0；可回填 2958
+--   6_loader     2026 2958；hit 2025 1943 / 2024 1789 / 2023 1904；四年 1538；同选科 1473；选科变 470；
+--                abs(Δ)≥50 119；选科变且 abs≥50 65；更优候选 274；2025 被丢弃 443
+--   7_nohist     703 = 654 + 49；1:1 可认领 456（2025 368 / 2024 56 / 2023 32）；无候选 198
+--   8_gap2024    2024 键 2238；夹逼缺口 81；缺口校 79（校区口径；母体合并 80）
+--   9_views      stats 3433 / 多行校 920 / 最多 10；changes 7245 / 重复码 1096
+--
+-- 口径提示（与前端不完全一致，勿当缺陷）：
+--   gno_underivable=537 = 419（group_number 空且 group_name 无 (NN)，HL 家族）
+--                       + 118（group_number='专业组（N）'，非纯数字也非末尾 (数字)）。
+--   前端对后 118 行仍会以原字符串建键，但永远匹配不上标准 (NN)，故仍应视为不可组级匹配。
+--   其中 103 行属本科批A段/提前批、15 行属本科批（HL），对普通批结论无影响。详见方案附录 C。
+--
 -- 归一约定（与前端 src/lib/schoolName.ts + src/utils/supabaseDataLoader.ts 对齐）：
 --   gbase     group_name 去掉末尾“(NN)”后的院校（含校区）名
 --   sres      前端实际使用的院校归属名：gbase 以 school_name 为前缀时取 gbase，否则取 school_name
