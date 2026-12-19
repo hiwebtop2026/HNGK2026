@@ -1637,7 +1637,7 @@ function getTierStyle(tier: string) {
 /** 导出列顺序（与 buildPlanExportRow 一一对应） */
 export const PLAN_EXPORT_HEADERS = [
   '志愿序号', '志愿档次', '录取概率', '院校层次', '院校性质', '省份', '院校名称',
-  '校区/地区', '院校专业组代码', '科目要求', '选科要求(原始)', '批次',
+  '校区/地区', '2026专业组代码（参考）', '科目要求', '选科要求(原始)', '批次',
   `${TARGET_YEAR}等效参考线`,
   // 四列数据按「院校最低投档分」采集：同一院校不同校区/专业组各自有自己的最低分，
   // 因此这里标注口径，避免外部把某条记录误当成“整所学校的最低分”。
@@ -1827,27 +1827,34 @@ export function validatePlanForExport(
     }
   }
 
-  // ④ 跨档边界：后一档的最高等效线不得高于前一档的最高等效线
+  // ④ 跨档边界：后一档的最高等效线高于前一档时只告警不拒绝。
+  // 档位由综合概率决定（含位次、趋势、波动率），概率与等效线并非严格单调，
+  // 出现轻微交叠属正常现象；强拒绝会误伤合法方案，等补足“概率-等效线单调性”
+  // 的证据后再考虑升级为 error。
   const tiers: Array<'冲' | '稳' | '保'> = ['冲', '稳', '保'];
   const maxRefByTier = tiers.map(tier => {
     const scores = volunteers.filter(v => v.tier === tier).map(v => v.refScore);
     return scores.length > 0 ? Math.max(...scores) : null;
   });
+  const crossTierOverlaps: string[] = [];
   for (let i = 1; i < tiers.length; i++) {
     const prev = maxRefByTier[i - 1];
     const curr = maxRefByTier[i];
     if (prev !== null && curr !== null && curr > prev) {
-      errors.push(`档位与等效线矛盾：「${tiers[i]}」档最高 ${curr} 分高于「${tiers[i - 1]}」档最高 ${prev} 分`);
+      crossTierOverlaps.push(
+        `「${tiers[i]}」档最高 ${curr} 分高于「${tiers[i - 1]}」档最高 ${prev} 分`
+      );
     }
   }
 
-  // ⑤ 同一个院校专业组不得重复出现（串组会让同一组占掉多个志愿位）
+  // ⑤ 同一个院校专业组不得重复出现（按「校区#组号」判重：
+  // group_code 是年度域代码，跨年可变化，不能作为判重键）
   const seenGroups = new Map<string, number>();
   for (const v of volunteers) {
-    const key = v.code || `${v.campusName ?? ''}#${v.name}`;
+    const key = `${extractSchoolNameKey(v.name)}#${parseGroupNumber(v.name) ?? v.code}`;
     const first = seenGroups.get(key);
     if (first !== undefined) {
-      errors.push(`专业组重复：${v.name}（代码 ${v.code}）同时出现在第 ${first} 与第 ${v.index} 条`);
+      errors.push(`专业组重复：${v.name}（校区+组号 ${key}）同时出现在第 ${first} 与第 ${v.index} 条`);
     } else {
       seenGroups.set(key, v.index);
     }
@@ -1891,6 +1898,8 @@ export function validatePlanForExport(
       offenders.map(([name, n]) => `${name}=${n}组`).join('、')
     );
   }
+  warnings.push(...crossTierOverlaps.map(text => `档位与等效线交叠（仅告警）：${text}`));
+
   // 生成期记录的方案级告警（如候选不足放宽上限）一并带入
   const planIssues = [...new Set(volunteers.flatMap(v => v.planIssues ?? []))];
   warnings.push(...planIssues);
@@ -2239,104 +2248,17 @@ export function exportToExcel(
     const XLSX = await import('xlsx');
     const workbook = XLSX.utils.book_new();
     
-    const data = [
-      ['志愿序号', '志愿档次', '录取概率', '分数趋势', '趋势值(%)', '波动系数(%)', '院校层次', '院校性质', '省份', '院校名称',
-       '校区/地区', '院校专业组代码', '科目要求',
-       '2026投档线（院校最低分）', '2025投档线（院校最低分）',
-       '2024投档线（院校最低分）', '2023投档线（院校最低分）',
-       '推荐专业（保）', '推荐专业（稳）', '推荐专业（冲）',
-       '保-专业详情', '稳-专业详情', '冲-专业详情',
-       '推荐理由', '警告信息'],
+    // 回退路径与主路径共用同一套列定义与取值逻辑，避免列数/列序再次漂移
+    const data: Array<Array<string | number>> = [
+      [...PLAN_EXPORT_HEADERS],
+      ...volunteers.map(v => buildPlanExportRow(v).map(cell => (cell === null || cell === undefined ? '' : cell))),
     ];
-    
-    for (const v of volunteers) {
-      const realMajors = v.matchedMajors || [];
-      
-      const baoMajors = realMajors.filter(m => m.tier === '保');
-      const wenMajors = realMajors.filter(m => m.tier === '稳');
-      const chongMajors = realMajors.filter(m => m.tier === '冲');
-      
-      const baoMajorNames = baoMajors.map(m => m.major_name).join('、');
-      const wenMajorNames = wenMajors.map(m => m.major_name).join('、');
-      const chongMajorNames = chongMajors.map(m => m.major_name).join('、');
-      
-      const formatMajorDetail = (major: MajorScore) => {
-        const details: string[] = [`${major.major_name}`];
-        if (major.min_score) details.push(`${major.min_score}分`);
-        if (major.avg_score && major.avg_score !== major.min_score) details.push(`平均${major.avg_score}分`);
-        if (major.min_rank) details.push(`位次${major.min_rank}`);
-        if (major.year) details.push(`${major.year}年`);
-      if (major.batch) details.push(major.batch);
-        if (major.subject_requirement) details.push(`选科:${major.subject_requirement}`);
-        if (major.admission_probability !== undefined) details.push(`录取率${major.admission_probability}%`);
-        return details.join(' ');
-      };
-      
-      const baoMajorDetails = baoMajors.map(formatMajorDetail).join('\n');
-      const wenMajorDetails = wenMajors.map(formatMajorDetail).join('\n');
-      const chongMajorDetails = chongMajors.map(formatMajorDetail).join('\n');
-      
-      const trendText = v.scoreTrend === 'up' ? '上涨' : v.scoreTrend === 'down' ? '下降' : '平稳';
-      const warningsText = v.warnings?.length > 0 ? v.warnings.join('; ') : '';
-      
-      data.push([
-        String(v.index),
-        v.tier,
-        `${v.admissionProbability}%`,
-        trendText,
-        v.trendValue !== undefined ? String(Math.round(v.trendValue * 100) / 100) : '',
-        v.volatility !== undefined ? String(Math.round(v.volatility * 100) / 100) : '',
-        v.level,
-        v.nature,
-        v.province,
-        v.name,
-        v.campusName || '不可用',
-        v.code || '不可用',
-        v.subjectText,
-        v.score2026 !== null ? String(v.score2026) : '',
-        v.score2025 !== null ? String(v.score2025) : '',
-        v.score2024 !== null ? String(v.score2024) : '',
-        v.score2023 !== null ? String(v.score2023) : '',
-        baoMajorNames,
-        wenMajorNames,
-        chongMajorNames,
-        baoMajorDetails,
-        wenMajorDetails,
-        chongMajorDetails,
-        v.reason,
-        warningsText,
-      ]);
-    }
     
     const worksheet = XLSX.utils.aoa_to_sheet(data);
     
-    worksheet['!cols'] = [
-      { wch: 10 },
-      { wch: 10 },
-      { wch: 12 },
-      { wch: 10 },
-      { wch: 12 },
-      { wch: 14 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 10 },
-      { wch: 30 },
-      { wch: 24 },
-      { wch: 16 },
-      { wch: 15 },
-      { wch: 20 },
-      { wch: 20 },
-      { wch: 20 },
-      { wch: 20 },
-      { wch: 45 },
-      { wch: 45 },
-      { wch: 45 },
-      { wch: 65 },
-      { wch: 65 },
-      { wch: 65 },
-      { wch: 60 },
-      { wch: 50 },
-    ];
+    worksheet['!cols'] = PLAN_EXPORT_HEADERS.map(header => ({
+      wch: header.includes('投档线') || header.includes('推荐') ? 24 : header.includes('院校名称') ? 30 : header.includes('校区') ? 24 : 16,
+    }));
     
     XLSX.utils.book_append_sheet(workbook, worksheet, '志愿方案');
     

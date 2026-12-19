@@ -72,7 +72,7 @@ describe('导出字段补全（位次/批次/选科/数据年份/校区/group_co
 
     expect(row).toHaveLength(PLAN_EXPORT_HEADERS.length);
     expect(pick('校区/地区')).toBe('大连理工大学');
-    expect(pick('院校专业组代码')).toBe('043602');
+    expect(pick('2026专业组代码（参考）')).toBe('043602');
     expect(pick('批次')).toBe('本科普通批');
     expect(pick('选科要求(原始)')).toBe('54');
     expect(pick('数据年份')).toBe('2026/2025/2024');
@@ -195,21 +195,41 @@ describe('导出前约束校验', () => {
     expect(validation.errors.some(e => e.includes('专业组重复'))).toBe(true);
   });
 
-  it('后一档最高等效线高于前一档时拒绝导出', () => {
+  it('后一档最高等效线高于前一档时只告警，不拒绝导出', () => {
     const validation = validatePlanForExport([
-      makeVolunteer({ tier: '冲', refScore: 700, code: 'A' }),
-      makeVolunteer({ tier: '稳', refScore: 760, code: 'B' }),
-    ]);
+      makeVolunteer({ tier: '冲', refScore: 700, code: 'A', name: 'A大学(01)' }),
+      makeVolunteer({ tier: '稳', refScore: 760, code: 'B', name: 'B大学(01)' }),
+    ], { strategy: '稳妥', totalVolunteers: 2 });
 
-    expect(validation.errors.some(e => e.includes('档位与等效线矛盾'))).toBe(true);
+    // 档位由综合概率决定，概率与等效线不严格单调，交叠只作为告警
+    expect(validation.errors).toEqual([]);
+    expect(validation.warnings.some(w => w.includes('档位与等效线交叠'))).toBe(true);
+  });
+
+  it('判重用「校区#组号」：不同年度 group_code 但同组不算重复', () => {
+    const validation = validatePlanForExport([
+      makeVolunteer({ tier: '冲', refScore: 760, code: '043602', name: '大连理工大学(02)' }),
+      makeVolunteer({ tier: '稳', refScore: 750, code: '043502', name: '大连理工大学(02)' }),
+    ], { strategy: '稳妥', totalVolunteers: 2 });
+
+    expect(validation.errors.some(e => e.includes('专业组重复'))).toBe(true);
+  });
+
+  it('判重用「校区#组号」：同 code 不同组号不误判', () => {
+    const validation = validatePlanForExport([
+      makeVolunteer({ tier: '冲', refScore: 760, code: '043602', name: '大连理工大学(02)' }),
+      makeVolunteer({ tier: '稳', refScore: 750, code: '043602', name: '大连理工大学(03)' }),
+    ], { strategy: '稳妥', totalVolunteers: 2 });
+
+    expect(validation.errors.some(e => e.includes('专业组重复'))).toBe(false);
   });
 
   it('保底数量低于下限时告警但不拒绝导出', () => {
     const volunteers: VolunteerResult[] = [
-      makeVolunteer({ tier: '冲', refScore: 800, code: 'c1' }),
-      makeVolunteer({ tier: '冲', refScore: 790, code: 'c2' }),
-      makeVolunteer({ tier: '稳', refScore: 760, code: 'w1' }),
-      makeVolunteer({ tier: '保', refScore: 700, code: 'b1' }),
+      makeVolunteer({ tier: '冲', refScore: 800, code: 'c1', name: 'A大学(01)' }),
+      makeVolunteer({ tier: '冲', refScore: 790, code: 'c2', name: 'B大学(01)' }),
+      makeVolunteer({ tier: '稳', refScore: 760, code: 'w1', name: 'C大学(01)' }),
+      makeVolunteer({ tier: '保', refScore: 700, code: 'b1', name: 'D大学(01)' }),
     ];
     const validation = validatePlanForExport(volunteers, { strategy: '稳妥', totalVolunteers: 30 });
 
@@ -220,10 +240,10 @@ describe('导出前约束校验', () => {
 
   it('单年数据占比超上限时告警', () => {
     const volunteers: VolunteerResult[] = [
-      makeVolunteer({ tier: '冲', refScore: 760, code: 'a', dataYears: [2026] }),
-      makeVolunteer({ tier: '稳', refScore: 750, code: 'b', dataYears: [2026] }),
-      makeVolunteer({ tier: '稳', refScore: 740, code: 'c', dataYears: [2026] }),
-      makeVolunteer({ tier: '保', refScore: 700, code: 'd', dataYears: [2026, 2025, 2024] }),
+      makeVolunteer({ tier: '冲', refScore: 760, code: 'a', name: 'A大学(01)', dataYears: [2026] }),
+      makeVolunteer({ tier: '稳', refScore: 750, code: 'b', name: 'B大学(01)', dataYears: [2026] }),
+      makeVolunteer({ tier: '稳', refScore: 740, code: 'c', name: 'C大学(01)', dataYears: [2026] }),
+      makeVolunteer({ tier: '保', refScore: 700, code: 'd', name: 'D大学(01)', dataYears: [2026, 2025, 2024] }),
     ];
     const validation = validatePlanForExport(volunteers, { strategy: '保守', totalVolunteers: 4 });
 
