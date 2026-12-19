@@ -123,6 +123,35 @@ describe('导出字段补全（位次/批次/选科/数据年份/校区/group_co
     expect(PLAN_EXPORT_HEADERS).toContain('推荐专业（专业最低分口径）');
   });
 
+  it('2023–2025 优先统计表口径，导出标注来源与统计/明细差异', () => {
+    const row = buildPlanExportRow(makeVolunteer({
+      schoolMinScores: [
+        { year: 2023, score: 670, source: 'stats', detailScore: 717, delta: -47 },
+        { year: 2024, score: 682, source: 'stats', detailScore: 739, delta: -57 },
+        { year: 2025, score: 671, source: 'detail', detailScore: 671, delta: null },
+      ],
+    }));
+    const pick = (header: string) => row[PLAN_EXPORT_HEADERS.indexOf(header as never)];
+
+    expect(pick('2023投档线（院校最低分）')).toBe(670);
+    expect(pick('2024投档线（院校最低分）')).toBe(682);
+    expect(pick('2025投档线（院校最低分）')).toBe(671);
+    expect(String(pick('投档线来源（明细/统计表）'))).toContain('2023:统计表(校级)');
+    expect(String(pick('投档线来源（明细/统计表）'))).toContain('2025:明细');
+    expect(String(pick('统计表与明细差异'))).toContain('2023年:统计670/明细717(差-47)');
+  });
+
+  it('2026 没有统计表兜底，缺失时标「不可用」', () => {
+    const row = buildPlanExportRow(makeVolunteer({
+      score2026: null,
+      schoolMinScores: [{ year: 2025, score: 671, source: 'stats', detailScore: 671, delta: 0 }],
+    }));
+    const pick = (header: string) => row[PLAN_EXPORT_HEADERS.indexOf(header as never)];
+
+    expect(pick('2026投档线（院校最低分）')).toBe('不可用');
+    expect(String(pick('投档线来源（明细/统计表）'))).toContain('2026:不可用');
+  });
+
   it('数据源没有的字段写「不可用」，不编造', () => {
     const row = buildPlanExportRow(makeVolunteer({
       campusName: null,

@@ -29,6 +29,12 @@ vi.mock('../lib/supabase', () => {
       rows = rows.filter(row => String(row[column]) === String(value));
       return builder;
     };
+    builder.in = (column: string, values: unknown[]) => {
+      const allowed = (values ?? []).map(item => String(item));
+      ops.push(`in:${column}=${allowed.length}`);
+      rows = rows.filter(row => allowed.includes(String(row[column])));
+      return builder;
+    };
     builder.ilike = (column: string, pattern: unknown) => {
       ops.push(`ilike:${column}=${String(pattern)}`);
       const needle = String(pattern).replace(/%/g, '').toLowerCase();
@@ -123,6 +129,12 @@ beforeEach(() => {
   h.calls.length = 0;
   h.tables = {
     score_distribution: [],
+    // 统计表：每行一个 school_code（逐年变化），用于导出院校最低分兜底
+    admission_score_stats: [
+      { school_name: '大连理工大学', school_code: '0428', years_count: 1, min_score: 670, max_score: 670, avg_score: 670, score_2023: 670, score_2024: null, score_2025: null },
+      { school_name: '大连理工大学', school_code: '0432', years_count: 1, min_score: 682, max_score: 682, avg_score: 682, score_2023: null, score_2024: 682, score_2025: null },
+      { school_name: '大连理工大学', school_code: '0435', years_count: 1, min_score: 674, max_score: 674, avg_score: 674, score_2023: null, score_2024: null, score_2025: 674 },
+    ],
     major_scores: [
       major('大连理工大学', '计算机类', '(02)', 750),
       major('大连理工大学(盘锦校区)', '电子信息类', '(02)', 680),
@@ -153,6 +165,18 @@ describe('专业最低分按「校区 + 专业组」对齐', () => {
     const panjinNames = panjin!.matchedMajors.map(m => m.major_name).sort();
     expect(panjinNames).toEqual(['化学工程与工艺', '电子信息类'].sort());
     expect(panjin!.matchedMajors.some(m => m.min_score === 750)).toBe(false);
+  });
+
+  it('统计表只补导出院校最低分，组级投档线与等效线仍取明细', async () => {
+    const results = await filterSchoolsAsync(centralSouth(), 730, 15, 54, 2, [], [], [], [], '稳妥', [], [], [], '海南');
+    const main = results.find(r => r.name === '大连理工大学(02)')!;
+
+    // 组级等效线仍由明细的 753/745/739 决定，不受统计表 670/682/674 影响
+    expect(main.refScore).toBe(748);
+
+    const byYear = Object.fromEntries((main.schoolMinScores ?? []).map(item => [item.year, item]));
+    expect(byYear[2024]).toMatchObject({ score: 682, source: 'stats', detailScore: 739, delta: -57 });
+    expect(byYear[2023]).toMatchObject({ score: 670, source: 'stats', detailScore: null });
   });
 
   it('本校区没有专业数据时宁可为空，也不跨校区借用盘锦的专业分', async () => {

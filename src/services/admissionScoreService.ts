@@ -182,8 +182,7 @@ export const admissionScoreService = {
     return rows;
   },
 
-  async getSchoolStats(schoolName?: string): Promise<SchoolScoreStats[]> {
-    if (!supabase) return [];
+  async getSchoolStats(schoolName?: string): Promise<SchoolScoreStats[]> {    if (!supabase) return [];
     
     let query = supabase
       .from('admission_score_stats')
@@ -201,6 +200,73 @@ export const admissionScoreService = {
     }
     
     return data || [];
+  },
+
+  /**
+   * 按校名批量读取院校统计视图（admission_score_stats）。
+   * 视图按 school_name + school_code 分组、每年一列，school_code 逐年会变，
+   * 调用方必须按 school_name 逐年聚合，不能把 school_code 当跨年键。
+   */
+  async getSchoolStatsByNames(schoolNames: string[]): Promise<SchoolScoreStats[]> {
+    const names = [...new Set(schoolNames.map(name => (name ?? '').trim()).filter(Boolean))];
+    if (!supabase || names.length === 0) return [];
+
+    const { data, error } = await supabase
+      .from('admission_score_stats')
+      .select('*')
+      .in('school_name', names);
+
+    if (error) {
+      if (import.meta.env.DEV) console.error('批量获取学校统计失败:', error);
+      return [];
+    }
+
+    return data || [];
+  },
+
+  /**
+   * 读取指定学校在指定年份的全部组行（只取院校最低分口径需要的列）。
+   * 用于从「院校最低分」中剔除中外合作/专项等特殊类型，避免把 640 这类
+   * 中外合作分当成普通学校线。
+   */
+  async getSchoolYearlyScores(
+    schoolNames: string[],
+    years: number[]
+  ): Promise<Array<{
+    school_name: string;
+    year: number;
+    score: number;
+    group_name: string | null;
+    batch_type: string | null;
+  }>> {
+    const names = [...new Set(schoolNames.map(name => (name ?? '').trim()).filter(Boolean))];
+    const targetYears = [...new Set(years.filter(year => Number.isFinite(year)))];
+    if (!supabase || names.length === 0 || targetYears.length === 0) return [];
+
+    const { rows, error } = await fetchAllPages<{
+      school_name: string;
+      year: number;
+      score: number;
+      group_name: string | null;
+      batch_type: string | null;
+    }>({
+      pageSize: 500,
+      fetchPage: async (from, to) =>
+        await supabase!
+          .from(TABLES.ADMISSION_SCORES)
+          .select('school_name,year,score,group_name,batch_type')
+          .in('school_name', names)
+          .in('year', targetYears)
+          .range(from, to)
+          .order('year', { ascending: true }),
+    });
+
+    if (error) {
+      if (import.meta.env.DEV) console.error('批量获取院校年度组行失败:', error);
+      return [];
+    }
+
+    return rows;
   },
 
   async getGroupScoreChanges(schoolName?: string): Promise<GroupScoreChange[]> {

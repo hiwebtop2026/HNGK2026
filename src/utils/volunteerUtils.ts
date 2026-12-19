@@ -3,6 +3,7 @@
 import { getRefScore, getRecommendationReason, matchMajorCategories, isSubjectMatch, parseSubjectRequirement } from './dataUtils';
 import type { SchoolScore, MajorRecommendation } from './dataUtils';
 import { majorScoreService, type MajorScore } from '../services/majorScoreService';
+import { admissionScoreService } from '../services/admissionScoreService';
 import { calculateTrendAnalysis } from './trendAnalyzer';
 import { STRATEGY_CONFIGS, type StrategyType } from '../config/strategyConfig';
 import { calibrateProbability } from '../config/probabilityCalibration';
@@ -10,7 +11,8 @@ import { ADMISSION_YEARS, HISTORY_YEARS, REFERENCE_YEAR, SCORE_DISTRIBUTION_YEAR
 import { getBatchLine } from '../config/batchLines';
 import { scoreDistributionService, type ScoreDistribution } from '../services/scoreDistributionService';
 import { getUniversityWebsite } from '../data/universityWebsites';
-import { normalizeSchoolName as extractSchoolNameKey, normalizeSchoolKey } from '../lib/schoolName';
+import { normalizeSchoolName as extractSchoolNameKey, normalizeSchoolKey, resolveAdmissionSchoolName, toBaseSchoolName } from '../lib/schoolName';
+import { aggregateSchoolMinScores, collectMinScoreDiffs, resolveYearlyMinScores, type YearlyMinScore } from './schoolStatsFallback';
 import { startShadowCompare } from '../services/shadowCompareService';
 export type { SchoolScore, MajorRecommendation };
 
@@ -57,6 +59,8 @@ export interface VolunteerResult {
   missingYears: number[];
   /** 每个缺失年份的原因（源数据无记录 / 组号不匹配 / 校区不匹配） */
   missingYearReasons: Record<number, string>;
+  /** 2023–2025 院校最低分：明细优先，明细缺年时用 admission_score_stats 兜底，并带来源 */
+  schoolMinScores?: YearlyMinScore[];
   /** 生成期方案级约束告警（同一次生成的所有志愿共享同一份） */
   planIssues: string[];
   website: string | null;
@@ -1121,6 +1125,27 @@ export async function filterSchoolsWithMajors(
     planIssues.push(`候选院校不足，仅生成 ${pendingSchools.length}/${totalVolunteers} 个志愿`);
   }
 
+  // 2023–2025 院校最低分兜底：一次批量查询统计视图，供导出四列补缺年。
+  // 只用于导出展示，不参与 refScore / 档位 / 组级投档线计算。
+  const statSchoolNames = [
+    ...new Set(
+      pendingSchools.flatMap(s => {
+        const campusName = resolveAdmissionSchoolName(s.schoolName, s.name);
+        return [campusName, toBaseSchoolName(campusName)];
+      })
+    ),
+  ];
+  // 统计表兜底属于辅助信息：查询失败（不可用/超时/未部署视图）不能影响方案生成，
+  // 失败时按“无统计值”处理，导出会标「不可用」。
+  let statsRows: Awaited<ReturnType<typeof admissionScoreService.getSchoolStatsByNames>> = [];
+  try {
+    statsRows = await admissionScoreService.getSchoolStatsByNames(statSchoolNames);
+  } catch (error) {
+    if (import.meta.env.DEV) console.warn('[plan] 读取院校统计视图失败，导出将缺少统计口径兜底:', error);
+    statsRows = [];
+  }
+  const schoolMinStats = aggregateSchoolMinScores(statsRows);
+
   // L2 影子双读（默认关闭）：把本次方案用到的专业组快照交给影子对比。
   // 只读、fire-and-forget，不 await、不缓存、不参与后续任何计算；
   // flag 未开启时 startShadowCompare 直接返回，不会发出任何新路径请求。
@@ -1212,6 +1237,11 @@ export async function filterSchoolsWithMajors(
       dataYears: getDataYears(s),
       missingYears: s.missingYears ?? [],
       missingYearReasons: s.missingYearReasons ?? {},
+      schoolMinScores: resolveYearlyMinScores({
+        schoolName: resolveAdmissionSchoolName(s.schoolName, s.name),
+        detail: { 2023: s.score2023, 2024: s.score2024, 2025: s.score2025 },
+        stats: schoolMinStats,
+      }),
       planIssues,
       website: getUniversityWebsite(s.name),
       subject: s.subject,
@@ -1643,6 +1673,8 @@ export const PLAN_EXPORT_HEADERS = [
   // 因此这里标注口径，避免外部把某条记录误当成“整所学校的最低分”。
   '2026投档线（院校最低分）', '2025投档线（院校最低分）',
   '2024投档线（院校最低分）', '2023投档线（院校最低分）',
+  '投档线来源（明细/统计表）',
+  '统计表与明细差异',
   '数据年份', '数据年数', '缺失年份', '缺失原因', '考生位次', '院校投档位次', '位次差',
   '推荐专业（专业最低分口径）', '推荐理由', '警告信息',
 ] as const;
@@ -1680,6 +1712,43 @@ export function buildPlanExportRow(v: VolunteerResult): Array<string | number> {
   const rankOrUnavailable = (value: number | null | undefined) =>
     typeof value === 'number' && value > 0 ? value : '不可用';
 
+  // 2023–2025 院校最低分：明细（admission_scores 组行）优先，
+  // 明细缺该年时用 admission_score_stats 的 score_YYYY 兜底（标注「统计表(校级)」）。
+  // 2026 没有 score_2026，只能取明细，缺失即「不可用」。
+  const minScoreByYear = new Map<number, YearlyMinScore>(
+    (v.schoolMinScores ?? []).map(item => [item.year, item])
+  );
+  const detailOf = (year: number): number | null => {
+    if (year === 2026) return v.score2026 ?? null;
+    if (year === 2025) return v.score2025 ?? null;
+    if (year === 2024) return v.score2024 ?? null;
+    return v.score2023 ?? null;
+  };
+  const resolveMinScore = (year: number): number | '不可用' => {
+    const entry = minScoreByYear.get(year);
+    if (entry && entry.source !== 'unavailable' && typeof entry.score === 'number' && entry.score > 0) {
+      return entry.score;
+    }
+    // 旧快照（无 schoolMinScores）退回明细，行为与修复前一致
+    const detail = detailOf(year);
+    return typeof detail === 'number' && detail > 0 ? detail : '不可用';
+  };
+  const sourceOf = (year: number): string => {
+    const entry = minScoreByYear.get(year);
+    if (entry?.source === 'stats') return '统计表(校级)';
+    if (entry?.source === 'detail') return '明细';
+    const detail = detailOf(year);
+    return typeof detail === 'number' && detail > 0 ? '明细' : '不可用';
+  };
+  const scoreSourceText = [2026, 2025, 2024, 2023]
+    .map(year => `${year}:${sourceOf(year)}`)
+    .join('; ');
+  // 2023–2025 统计表与明细不一致时，把差值写进导出，便于外部复核口径切换
+  const scoreDiffText = (v.schoolMinScores ?? [])
+    .filter(item => item.source === 'stats' && typeof item.delta === 'number' && item.delta !== 0)
+    .map(item => `${item.year}年:统计${item.score}/明细${item.detailScore ?? '不可用'}(差${item.delta > 0 ? '+' : ''}${item.delta})`)
+    .join('; ') || '无差异';
+
   return [
     v.index,
     v.tier,
@@ -1694,10 +1763,12 @@ export function buildPlanExportRow(v: VolunteerResult): Array<string | number> {
     v.subjectRequirement || '不可用',
     v.batchType || '不可用',
     v.refScore > 0 ? v.refScore : '不可用',
-    v.score2026 ?? '',
-    v.score2025 ?? '',
-    v.score2024 ?? '',
-    v.score2023 ?? '',
+    resolveMinScore(2026),
+    resolveMinScore(2025),
+    resolveMinScore(2024),
+    resolveMinScore(2023),
+    scoreSourceText,
+    scoreDiffText,
     dataYears.length > 0 ? dataYears.join('/') : '不可用',
     dataYears.length,
     missingYears.length > 0
@@ -1978,6 +2049,8 @@ async function exportToExcelModern(
     { key: 'score2025', width: 20 },
     { key: 'score2024', width: 20 },
     { key: 'score2023', width: 20 },
+    { key: 'scoreSource', width: 40 },
+    { key: 'scoreDiff', width: 40 },
     { key: 'dataYears', width: 16 },
     { key: 'dataYearCount', width: 10 },
     { key: 'missingYears', width: 16 },
@@ -2050,7 +2123,7 @@ async function exportToExcelModern(
       } else if (colNumber === 8 || colNumber === 9 || colNumber === 10 || colNumber === 11 || colNumber === 12) {
         cell.alignment = { ...cell.alignment, horizontal: 'center' };
         cell.font = { ...cell.font, size: 10 };
-      } else if (colNumber >= 13 && colNumber <= 24) {
+      } else if (colNumber >= 13 && colNumber <= 26) {
         cell.alignment = { ...cell.alignment, horizontal: 'center' };
         cell.font = { ...cell.font, size: 10 };
       }
@@ -2240,6 +2313,16 @@ export function exportToExcel(
   const validation = assertPlanExportable(volunteers, { ...meta, candidateScore: baseScore });
   if (validation.warnings.length > 0) {
     console.warn('[export] 方案约束告警：', validation.warnings);
+  }
+
+  // 2023–2025 院校最低分改为统计表口径后，统计表与明细可能不一致：
+  // 以统计表为准，同时把差异写日志并在导出「统计表与明细差异」列留痕。
+  const minScoreDiffs = collectMinScoreDiffs(volunteers);
+  if (minScoreDiffs.length > 0) {
+    console.warn(
+      `[export] 院校最低分口径差异（统计表优先，共 ${minScoreDiffs.length} 处）：`,
+      minScoreDiffs.map(item => `${item.name} ${item.year}年 统计${item.stats}/明细${item.detail ?? '不可用'}(${item.delta > 0 ? '+' : ''}${item.delta})`).join('；')
+    );
   }
 
   exportToExcelModern(volunteers, filename, baseScore, meta, validation).catch(async error => {
