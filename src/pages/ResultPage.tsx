@@ -41,7 +41,7 @@ function ThemeToggle() {
 
 export function ResultPage() {
   const navigate = useNavigate();
-  const { results, baseScore, scoreRange, subject, totalVolunteers, clearResults, isDark, currentRegion } = useAppStore();
+  const { results, baseScore, scoreRange, subject, totalVolunteers, strategy, clearResults, isDark, currentRegion } = useAppStore();
   const { isAuthenticated } = useAuthStore();
   const { logAction } = useUsageStore();
   const [activeTier, setActiveTier] = useState<string>('all');
@@ -61,7 +61,21 @@ export function ResultPage() {
   
   const handleExport = () => {
     const filename = `${TARGET_YEAR}志愿方案_${baseScore}分_${results.length}志愿.xlsx`;
-    exportToExcel(results, filename, baseScore);
+    try {
+      // 导出前会做方案校验（档位单调、档内等效线降序、专业组不重复），
+      // 校验不通过时拒绝导出并把原因告知用户，而不是导出错误方案。
+      exportToExcel(results, filename, baseScore ?? undefined, {
+        strategy,
+        scoreRange,
+        totalVolunteers,
+        candidateScore: baseScore ?? undefined,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('[export] 导出被拒绝：', message);
+      window.alert(message);
+      return;
+    }
     
     // 记录导出行为
     if (isAuthenticated) {

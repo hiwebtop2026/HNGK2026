@@ -3,7 +3,11 @@ import { cacheService } from '../services/cacheService';
 import { extractSubjectCodes } from './dataUtils';
 import type { SchoolScore } from './dataUtils';
 import { getUniversityLevel, getUniversityNature } from '../data/universityLevels';
-import { normalizeSchoolName as extractSchoolNameKey } from '../lib/schoolName';
+import {
+  normalizeSchoolKey,
+  resolveAdmissionSchoolName,
+  toBaseSchoolName,
+} from '../lib/schoolName';
 import { ADMISSION_YEARS } from '../config/examYearConfig';
 
 // 批次口径唯一归一映射：
@@ -12,6 +16,11 @@ import { ADMISSION_YEARS } from '../config/examYearConfig';
 export const CANONICAL_BATCH_TYPE = '本科普通批';
 
 const ADMISSION_SCORES_TABLE = 'admission_scores';
+
+// 缓存键版本：聚合口径（按校区+专业组）变更后必须升版本，
+// 否则上线后 30 分钟 TTL 内仍可能返回修复前的聚合结果。
+export const SCHOOL_DATA_CACHE_VERSION = 'v2';
+const SCHOOL_DATA_CACHE_PREFIX = 'loadSchoolData';
 
 const BATCH_TYPE_ALIASES: Record<string, string> = {
   [CANONICAL_BATCH_TYPE]: CANONICAL_BATCH_TYPE,
@@ -39,11 +48,15 @@ function getSchoolLevel(schoolName: string): string {
 
 export async function loadSchoolDataFromSupabase(province: string = '海南'): Promise<SchoolScore[]> {
   // 结果按省份缓存（30 分钟 TTL，内存 + localStorage 双层）。
-  // 此前这里无条件 cacheService.clear()，导致每次进首页都清空全部缓存、
-  // 二次进入也要重新分页拉取投档数据；现改为交给 TTL 自然过期。
-  // 若刚完成数据导入需要立即生效，可调用：
-  //   cacheService.invalidate('loadSchoolData', province)
-  return cacheService.get('loadSchoolData', () => loadAndAggregateSchoolData(province), province);
+  // 缓存键带数据版本：匹配键口径变更（校区+专业组合并规则）后，
+  // 若沿用旧键，上线后 30 分钟内仍会返回修复前的聚合结果。
+  // 升版本即天然 miss；同时显式清掉 v1 键，避免旧快照残留在 localStorage。
+  cacheService.invalidate(SCHOOL_DATA_CACHE_PREFIX, province);
+  return cacheService.get(
+    `${SCHOOL_DATA_CACHE_PREFIX}:${SCHOOL_DATA_CACHE_VERSION}`,
+    () => loadAndAggregateSchoolData(province),
+    province
+  );
 }
 
 async function loadAndAggregateSchoolData(province: string): Promise<SchoolScore[]> {
@@ -58,8 +71,10 @@ async function loadAndAggregateSchoolData(province: string): Promise<SchoolScore
   if (import.meta.env.DEV) console.log(`[DEBUG] admission_scores表加载了 ${admissionData.length} 个院校专业组`);
   
   for (const item of admissionData) {
-    // 用“学校名+专业组序号”作为唯一键，避免不同专业组共用同一 group_code 时被覆盖
-    const key = `${extractSchoolNameKey(item.name)}#${item.groupNumber || item.code}`;
+    // 用「院校（含校区/地区）+ 专业组序号」作为唯一键：
+    // 只按校名或只按组号都会让不同校区（大连理工主校区/盘锦校区、
+    // 华北电力北京/保定）共用同一组号时互相覆盖。
+    const key = `${normalizeSchoolKey(resolveAdmissionSchoolName(item.schoolName, item.name))}#${item.groupNumber || item.code}`;
     result.set(key, item);
   }
   
@@ -79,6 +94,12 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
   const batchCounts: Map<string, number> = new Map();
   const unknownBatchCounts: Map<string, number> = new Map();
   let unknownBatchCount = 0;
+
+  // 四年覆盖率诊断：记录每个「校区」与每个「母体校名」在哪些年份出现过，
+  // 用于在缺年时区分「源数据确实没有」/「组号不匹配」/「校区不匹配」，
+  // 避免空年份被当成“数据缺失”静默放过。
+  const campusYears: Map<string, Set<number>> = new Map();
+  const parentYears: Map<string, Set<number>> = new Map();
 
   for (const year of ADMISSION_YEARS) {
     let scores: AdmissionScore[] = [];
@@ -113,17 +134,30 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
       // 防御未来 alias 扩展出非本科普通批的 canonical 值：批次过滤仍以本口径为准
       if (canonicalBatchType !== CANONICAL_BATCH_TYPE) continue;
       
-      const schoolKey = extractSchoolNameKey(score.school_name);
+      const schoolKey = normalizeSchoolKey(
+        resolveAdmissionSchoolName(score.school_name, score.group_name)
+      );
       const groupNumber = score.group_number
         || (score.group_name?.match(/\(\d+\)/) || [])[0]
         || '';
       const key = `${schoolKey}#${groupNumber}`;
+
+      const parentKey = normalizeSchoolKey(
+        toBaseSchoolName(resolveAdmissionSchoolName(score.school_name, score.group_name))
+      );
+      if (!campusYears.has(schoolKey)) campusYears.set(schoolKey, new Set());
+      campusYears.get(schoolKey)!.add(year);
+      if (!parentYears.has(parentKey)) parentYears.set(parentKey, new Set());
+      parentYears.get(parentKey)!.add(year);
       
       let item = result.get(key);
       if (!item) {
         item = {
           code: score.group_code || key,
           name: score.group_name || score.school_name,
+          // 校区/地区归属名：与匹配键同源，导出时一并保留，便于外部复核不串组
+          schoolName: resolveAdmissionSchoolName(score.school_name, score.group_name),
+          batchType: CANONICAL_BATCH_TYPE,
           subject: 0,
           subject_requirement: null,
           province,
@@ -157,7 +191,7 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
       }
     }
   }
-  
+
   const batchDistribution = formatCountSummary(batchCounts);
 
   // 批次分布摘要：排查云端“有数据但加载为 0”的批次口径问题时直接看这一行
@@ -210,6 +244,33 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
     return item.score2023;
   };
 
+  // 四年覆盖率：为每个专业组标出缺失年份与原因。
+  // 2023–2026 院校最低投档分理论上基本齐全，因此空年份优先视为
+  // 匹配/聚合缺陷，必须能说清是「源数据确实没有」还是「组号/校区不匹配」。
+  for (const item of result.values()) {
+    const campusKey = normalizeSchoolKey(
+      resolveAdmissionSchoolName(item.schoolName, item.name)
+    );
+    const parentKey = normalizeSchoolKey(toBaseSchoolName(item.schoolName ?? item.name));
+    const missingYears: number[] = [];
+    const reasons: Record<number, string> = {};
+
+    for (const year of ADMISSION_YEARS) {
+      if (getScoreForYear(item, year) !== null) continue;
+      missingYears.push(year);
+      if (campusYears.get(campusKey)?.has(year)) {
+        reasons[year] = '该校区当年无此专业组（组号不匹配）';
+      } else if (parentYears.get(parentKey)?.has(year)) {
+        reasons[year] = '同年该院校以其他校区/校名上报（校区不匹配）';
+      } else {
+        reasons[year] = '源数据无该年记录';
+      }
+    }
+
+    item.missingYears = missingYears;
+    item.missingYearReasons = reasons;
+  }
+
   const groups = Array.from(result.values());
   const activeGroups = groups.filter(item => getScoreForYear(item, latestAdmissionYear) !== null);
   if (import.meta.env.DEV) {
@@ -222,6 +283,57 @@ async function loadFromAdmissionScores(province: string): Promise<SchoolScore[]>
     console.log(`[DEBUG] ${recentYears.join('/')} 数据齐全的在招专业组: ${fullHistory} 个`);
   }
   return activeGroups;
+}
+
+export interface YearCoverage {
+  total: number;
+  full: number;
+  ratio: number;
+  incomplete: Array<{
+    name: string;
+    campusName: string | null;
+    missingYears: number[];
+    reasons: Record<number, string>;
+  }>;
+}
+
+/**
+ * 按院校/专业组统计 2023–2026 四年覆盖率。
+ * 空年份不应被当作“数据缺失”默认接受：调用方应结合 missingYearReasons
+ * 判断是源数据确实没有，还是组号/校区匹配缺陷。
+ */
+export function getYearCoverage(
+  groups: SchoolScore[],
+  years: number[] = [...ADMISSION_YEARS]
+): YearCoverage {
+  const incomplete: YearCoverage['incomplete'] = [];
+  let full = 0;
+
+  for (const group of groups) {
+    const missingYears = years.filter(year => {
+      if (year === 2026) return (group.score2026 ?? null) === null;
+      if (year === 2025) return group.score2025 === null;
+      if (year === 2024) return group.score2024 === null;
+      return group.score2023 === null;
+    });
+    if (missingYears.length === 0) {
+      full++;
+      continue;
+    }
+    incomplete.push({
+      name: group.name,
+      campusName: group.schoolName ?? null,
+      missingYears,
+      reasons: group.missingYearReasons ?? {},
+    });
+  }
+
+  return {
+    total: groups.length,
+    full,
+    ratio: groups.length > 0 ? full / groups.length : 0,
+    incomplete,
+  };
 }
 
 function parseSubjectRequirementToCode(requirement: string | null): number {
