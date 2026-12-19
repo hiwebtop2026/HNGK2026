@@ -17,6 +17,11 @@ export const CANONICAL_BATCH_TYPE = '本科普通批';
 
 const ADMISSION_SCORES_TABLE = 'admission_scores';
 
+// 缓存键版本：聚合口径（按校区+专业组）变更后必须升版本，
+// 否则上线后 30 分钟 TTL 内仍可能返回修复前的聚合结果。
+export const SCHOOL_DATA_CACHE_VERSION = 'v2';
+const SCHOOL_DATA_CACHE_PREFIX = 'loadSchoolData';
+
 const BATCH_TYPE_ALIASES: Record<string, string> = {
   [CANONICAL_BATCH_TYPE]: CANONICAL_BATCH_TYPE,
   本科批: CANONICAL_BATCH_TYPE,
@@ -43,11 +48,15 @@ function getSchoolLevel(schoolName: string): string {
 
 export async function loadSchoolDataFromSupabase(province: string = '海南'): Promise<SchoolScore[]> {
   // 结果按省份缓存（30 分钟 TTL，内存 + localStorage 双层）。
-  // 此前这里无条件 cacheService.clear()，导致每次进首页都清空全部缓存、
-  // 二次进入也要重新分页拉取投档数据；现改为交给 TTL 自然过期。
-  // 若刚完成数据导入需要立即生效，可调用：
-  //   cacheService.invalidate('loadSchoolData', province)
-  return cacheService.get('loadSchoolData', () => loadAndAggregateSchoolData(province), province);
+  // 缓存键带数据版本：匹配键口径变更（校区+专业组合并规则）后，
+  // 若沿用旧键，上线后 30 分钟内仍会返回修复前的聚合结果。
+  // 升版本即天然 miss；同时显式清掉 v1 键，避免旧快照残留在 localStorage。
+  cacheService.invalidate(SCHOOL_DATA_CACHE_PREFIX, province);
+  return cacheService.get(
+    `${SCHOOL_DATA_CACHE_PREFIX}:${SCHOOL_DATA_CACHE_VERSION}`,
+    () => loadAndAggregateSchoolData(province),
+    province
+  );
 }
 
 async function loadAndAggregateSchoolData(province: string): Promise<SchoolScore[]> {

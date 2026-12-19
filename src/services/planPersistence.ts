@@ -17,7 +17,11 @@ import type { StrategyType } from '../config/strategyConfig';
 export const PLAN_STORAGE_KEY = 'hngk:plan:v1';
 
 /** 当前快照结构版本；读取时版本不一致直接丢弃 */
-export const PLAN_SCHEMA_VERSION = 1;
+// v2：方案结果新增 campusName / batchType / subjectRequirement / dataYears /
+// missingYears / missingYearReasons / planIssues（导出复核与四年覆盖率所需）。
+// v1 快照缺少这些字段，恢复后无法复核，且可能携带修复前的串组聚合结果，
+// 因此必须在读取阶段按 version_mismatch 丢弃，禁止恢复后导出。
+export const PLAN_SCHEMA_VERSION = 2;
 
 /** 快照有效期：7 天 */
 export const PLAN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -118,6 +122,36 @@ function createPlanId(): string {
   return `plan-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** v2 结果条目必须携带的字段（导出复核与四年覆盖率依赖，缺一不可） */
+function isVolunteerResultShape(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const result = value as Record<string, unknown>;
+  return (
+    typeof result.index === 'number' &&
+    (result.tier === '冲' || result.tier === '稳' || result.tier === '保') &&
+    typeof result.name === 'string' &&
+    typeof result.code === 'string' &&
+    typeof result.refScore === 'number' &&
+    (result.campusName === null || typeof result.campusName === 'string') &&
+    (result.batchType === null || typeof result.batchType === 'string') &&
+    (result.subjectRequirement === null || typeof result.subjectRequirement === 'string') &&
+    Array.isArray(result.dataYears) &&
+    result.dataYears.every(year => typeof year === 'number') &&
+    Array.isArray(result.missingYears) &&
+    result.missingYears.every(year => typeof year === 'number') &&
+    Boolean(result.missingYearReasons) &&
+    typeof result.missingYearReasons === 'object' &&
+    Array.isArray(result.planIssues)
+  );
+}
+
+/** 最小信封校验：只确认能读到 schemaVersion，便于先按版本丢弃再校验形状 */
+function isPersistedPlanEnvelope(value: unknown): value is PersistedPlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Record<string, unknown>;
+  return typeof plan.schemaVersion === 'number';
+}
+
 function isPersistedPlanShape(value: unknown): value is PersistedPlan {
   if (!value || typeof value !== 'object') return false;
   const plan = value as Record<string, unknown>;
@@ -130,7 +164,8 @@ function isPersistedPlanShape(value: unknown): value is PersistedPlan {
     Boolean(plan.input) &&
     typeof plan.input === 'object' &&
     Array.isArray(plan.results) &&
-    plan.results.length > 0
+    plan.results.length > 0 &&
+    plan.results.every(isVolunteerResultShape)
   );
 }
 
@@ -184,7 +219,9 @@ export function readPlan(ownerId: string | null, now: number = Date.now()): Plan
     return { status: 'invalid' };
   }
 
-  if (!isPersistedPlanShape(parsed)) {
+  // 先按版本丢弃：v1 快照（修复前保存，7 天内仍可能残留）即使字段“看起来够用”，
+  // 也可能带着串组聚合结果，必须判为 version_mismatch 而不是恢复。
+  if (!isPersistedPlanEnvelope(parsed)) {
     clearPersistedPlan();
     return { status: 'invalid' };
   }
@@ -192,6 +229,11 @@ export function readPlan(ownerId: string | null, now: number = Date.now()): Plan
   if (parsed.schemaVersion !== PLAN_SCHEMA_VERSION) {
     clearPersistedPlan();
     return { status: 'version_mismatch' };
+  }
+
+  if (!isPersistedPlanShape(parsed)) {
+    clearPersistedPlan();
+    return { status: 'invalid' };
   }
 
   if (parsed.ownerId !== (ownerId ?? null)) {

@@ -168,6 +168,32 @@ describe('planPersistence 保存与恢复', () => {
     expect(sessionStorage.getItem(PLAN_STORAGE_KEY)).toBeNull();
   });
 
+  it('v1 旧快照（修复前保存）按 version_mismatch 丢弃，不允许恢复后导出', () => {
+    const plan = savePlan({ input: makeInput(), results: [makeResult(1)], ownerId: OWNER, now: BASE_TIME });
+    expect(plan).not.toBeNull();
+    sessionStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify({ ...plan, schemaVersion: 1 }));
+
+    expect(readPlan(OWNER, BASE_TIME + 1000).status).toBe('version_mismatch');
+    expect(sessionStorage.getItem(PLAN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('v2 快照缺少新增字段（dataYears/missingYears/planIssues 等）判为 invalid', () => {
+    const plan = savePlan({ input: makeInput(), results: [makeResult(1)], ownerId: OWNER, now: BASE_TIME })!;
+    const legacyResult = { ...makeResult(1) } as Record<string, unknown>;
+    delete legacyResult.dataYears;
+    delete legacyResult.missingYears;
+    delete legacyResult.missingYearReasons;
+    delete legacyResult.planIssues;
+
+    sessionStorage.setItem(
+      PLAN_STORAGE_KEY,
+      JSON.stringify({ ...plan, results: [legacyResult] })
+    );
+
+    expect(readPlan(OWNER, BASE_TIME + 1000).status).toBe('invalid');
+    expect(sessionStorage.getItem(PLAN_STORAGE_KEY)).toBeNull();
+  });
+
   it('快照缺失或损坏时安全回退', () => {
     expect(readPlan(OWNER, BASE_TIME).status).toBe('missing');
 
