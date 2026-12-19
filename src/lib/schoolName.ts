@@ -23,3 +23,68 @@
 export function normalizeSchoolName(schoolName: string): string {
   return schoolName.replace(/\(\d+\)/g, '').replace(/（\d+）/g, '').trim();
 }
+
+/** 专业组序号后缀：半角 `(02)` / 全角 `（02）`，只认结尾 */
+const TRAILING_GROUP_NUMBER = /[（(]\s*\d{1,3}\s*[）)]\s*$/;
+
+/**
+ * 剥离「院校专业组名称」末尾的专业组序号，保留中间的校区/地区括号：
+ * `大连理工大学(盘锦校区)(02)` → `大连理工大学(盘锦校区)`，
+ * `华北电力大学(北京)（04）` → `华北电力大学(北京)`。
+ *
+ * 与 normalizeSchoolName 的区别：本函数**只剥结尾的组号**，
+ * 不会像 normalizeSchoolName 那样把中间的数字括号一起剥掉。
+ */
+export function stripGroupNumberSuffix(groupName: string): string {
+  return (groupName ?? '').replace(TRAILING_GROUP_NUMBER, '').trim();
+}
+
+/**
+ * 投档记录的「院校（含校区/地区）」归属名。
+ *
+ * 库里两种写法的校名口径不一致（已核实）：
+ * - 2023–2025 投档表的 school_name 是母体校名（`大连理工大学`、`华北电力大学`），
+ *   校区/地区只出现在 group_name 里（`大连理工大学(盘锦校区)(02)`）；
+ * - 2026 投档表（scripts/importAdmissionScores2026.mjs）把 school_name 写成
+ *   group_name 剥离末尾组号后的结果，即带校区（`华北电力大学(北京)`）。
+ *
+ * 只按 school_name 聚合会把同一所校的不同校区混成一个专业组，
+ * 且 2026 行与历史行对不上、历史整段丢失。这里统一以 group_name 为准，
+ * 仅当 group_name 明显不含校名（如 `专业组（01）`）时才回退 school_name。
+ */
+export function resolveAdmissionSchoolName(
+  schoolName: string | null | undefined,
+  groupName: string | null | undefined
+): string {
+  const fallback = (schoolName ?? '').trim();
+  const fromGroup = stripGroupNumberSuffix(groupName ?? '');
+  if (!fromGroup) return fallback;
+
+  const normalizedFallback = normalizeSchoolName(fallback);
+  const normalizedGroup = normalizeSchoolName(fromGroup);
+  if (!normalizedFallback) return normalizedGroup;
+  // group_name 必须以校名为前缀，否则是「专业组（01）」这类不含校名的写法
+  return normalizedGroup.startsWith(normalizedFallback) ? fromGroup : fallback;
+}
+
+/**
+ * 去掉院校名结尾的括号后缀，得到母体校名：
+ * `大连理工大学(盘锦校区)` → `大连理工大学`，`华北电力大学（北京）` → `华北电力大学`。
+ * 用于判断某年缺数据是不是“以别的校区/校名上报”导致的，不用于展示或去重。
+ */
+export function toBaseSchoolName(name: string): string {
+  const stripped = (name ?? '').trim().replace(/(?:[（(][^（）()]*[）)])+$/, '').trim();
+  return stripped || (name ?? '').trim();
+}
+
+/**
+ * 匹配键专用的院校名归一：在半角/全角括号、空白上做统一，
+ * 只用于 Map 键与跨年对齐，**不用于展示**。
+ * 否则 `(北京)` 与 `（北京）` 会被当成两所学校，历史再次丢失。
+ */
+export function normalizeSchoolKey(name: string): string {
+  return normalizeSchoolName(name ?? '')
+    .replace(/（/g, '(')
+    .replace(/）/g, ')')
+    .replace(/\s+/g, '');
+}

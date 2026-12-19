@@ -7,6 +7,14 @@ import { getScoreLine } from '../config/batchLines';
 export interface SchoolScore {
   code: string;           // 院校专业组代码
   name: string;           // 院校专业组名称
+  /** 院校（含校区/地区）归属名，如「大连理工大学(盘锦校区)」；静态数据缺失时回退 name */
+  schoolName?: string | null;
+  /** 投档批次（已归一为「本科普通批」）；静态数据缺失时为 null */
+  batchType?: string | null;
+  /** 缺失的投档年份（2023–2026 范围内），用于导出「缺失年份」列 */
+  missingYears?: number[];
+  /** 每个缺失年份的具体原因：源数据无记录 / 组号不匹配 / 校区不匹配 */
+  missingYearReasons?: Record<number, string>;
   subject: number;        // 科目要求 (54=物理+化学)
   subject_requirement?: string | null; // 原始选科要求文字描述（可选）
   province: string;       // 省份
