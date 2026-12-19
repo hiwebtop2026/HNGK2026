@@ -218,3 +218,110 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f 03_rollback.sql
 3. **统计视图仍不正确**：本包只修数据，`admission_score_stats` / `group_score_changes` 的一校多行需按方案 P0 改视图（不在本次范围）。
 4. **不触碰**：schema、RLS、权限、`admission_group_map`、`v_admission_scores_with_uid`、`agm_reader`、`major_scores`、志愿算法权重与阈值。
 5. **未使用**：`service_role`、任何写入型 MCP/Skill；`DATABASE_URL` 由执行者在本地注入，不落盘、不入库。
+
+---
+
+## 11. Windows PowerShell 执行（`run.ps1`）
+
+脚本：[run.ps1](./run.ps1)。与 `run.sh` 等价，但**备份由脚本内置完成**（`01_fix.sql` 本身不含备份语句），且不写死任何密码。
+
+### 11.1 前提
+
+- PowerShell 5.1+（Windows 10/11 自带）或 PowerShell 7（`pwsh`）；
+- `psql` 在 `PATH` 中（随 PostgreSQL 客户端安装）。若不在 PATH，用 `-Psql 'C:\Program Files\PostgreSQL\16\bin\psql.exe'`。
+
+### 11.2 设置连接串（只进进程环境变量，不落盘）
+
+```powershell
+# 当前会话有效；不要写进 .ps1 或任何文件
+$env:PGURL = 'postgresql://postgres.<ref>:<password>@<host>:5432/postgres?sslmode=require'
+```
+
+> `run.ps1` 只把「已设置」这件事写进日志，**不记录连接串内容**；也不会把它作为命令行参数打印。
+
+### 11.3 执行
+
+```powershell
+cd .\data-governance\fix-2026-12-20
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1
+# 或 PowerShell 7：
+pwsh -NoProfile -File .\run.ps1
+# psql 不在 PATH 时：
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1 -Psql 'C:\Program Files\PostgreSQL\16\bin\psql.exe'
+```
+
+执行顺序：`备份 CSV → 02_verify.sql（基线）→ 01_fix.sql（事务）→ 02_verify.sql（复核）→ 关键指标断言`。
+任一步 `rc≠0` 或断言不符 → 立即 `exit 1`，**不自动回滚**，并打印回滚命令。
+
+### 11.4 日志与备份
+
+- 日志：同目录 `fix-run-<HHmmss>.log`（UTF-8），逐行记录：PS 版本、工作目录、`FILE_HASH`、每步 `RC[...]`、`BEFORE/AFTER` 关键值、每条 `ASSERT_OK`；
+- 备份（同目录，CSV，不创建数据库对象）：
+  - `backup_legacy_115_<HHmmss>.csv`（115 行全列）；
+  - `backup_2026_school_code_<HHmmss>.csv`（2026 行 `id, year, group_code, school_code` 原值）；
+- 日志中对应两行：`BACKUP_TARGET ...` 与 `BACKUP_FILE=<文件名> SIZE=<字节> SHA256=<哈希>`；
+- 复核哈希：
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\backup_legacy_115_*.csv
+Get-FileHash -Algorithm SHA256 .\backup_2026_school_code_*.csv
+```
+
+### 11.5 预期输出（节选）
+
+```text
+[..] ===== PREFLIGHT =====
+[..] PGURL: 已设置（内容不记录、不落盘）
+[..] psql=C:\Program Files\PostgreSQL\16\bin\psql.EXE
+[..] FILE_HASH 01_fix.sql=<sha256>
+[..] ===== STEP: BACKUP legacy 115 =====
+[..] COPY 115
+[..] RC[BACKUP legacy 115]=0
+[..] ===== STEP: BACKUP 2026 school_code =====
+[..] COPY 2958
+[..] RC[BACKUP 2026 school_code]=0
+[..] BACKUP_FILE=backup_legacy_115_101530.csv SIZE=21803 SHA256=<sha256>
+[..] BACKUP_FILE=backup_2026_school_code_101530.csv SIZE=214000 SHA256=<sha256>
+[..] QUERY[total_before]=10911
+[..] QUERY[e1_before]=115
+[..] QUERY[e2_before]=2958
+[..] ASSERT_OK before_total=10911
+[..] ASSERT_OK before_E1=115
+[..] ASSERT_OK before_E2=2958
+[..] ===== STEP: FIX 01_fix.sql =====
+[..] DELETE 115
+[..] UPDATE 2958
+[..] RC[FIX 01_fix.sql]=0
+[..] QUERY[total_after]=10796
+[..] QUERY[e1_after]=0
+[..] QUERY[e2_after]=0
+[..] QUERY[rows_by_year_after]=2023=2856|2024=2417|2025=2565|2026=2958
+[..] ASSERT_OK after_total=10796
+[..] ASSERT_OK after_E1=0
+[..] ASSERT_OK after_E2=0
+[..] ASSERT_OK after_prefix_mismatch=0
+[..] ASSERT_OK after_rows_2023=2023=2856|2024=2417|2025=2565|2026=2958
+[..] ASSERT_OK sample_campus_745_673=043502=745|054902=673
+[..] ASSERT_OK sample_huadian_04=2023=660|2024=664|2025=671|2026=730
+[..] ===== DONE =====
+修正完成，全部断言通过。
+```
+
+- `DELETE 115` / `UPDATE 2958` 由 `psql -q` 输出，可能与 `COMMIT` 交错，属正常；
+- 备份文件大小会随数据略有差异，`SHA256` 每台机器每次执行都不同（内容含时间戳列），以日志为准。
+
+### 11.6 失败时
+
+```text
+!! 已停止，未自动回滚。步骤 FIX 01_fix.sql 返回 rc=3
+!! 如需回滚，执行：
+   psql $env:PGURL -v ON_ERROR_STOP=1 -f 03_rollback.sql
+```
+
+先看日志里的 `RAISE EXCEPTION` 文本（前置/后置断言），再决定：
+1. 若断言失败且**修改前**统计与预期不符 → 只核对、不回滚（事务已整体回滚，数据未变）；
+2. 若 `01_fix.sql` 已 `COMMIT` 但后续复核失败 → 执行 `03_rollback.sql`。
+
+### 11.7 幂等与重跑
+
+`01_fix.sql` 的前置断言要求「旧码重复行=115 / 2026 待回填=2958」，重复执行会在断言处中止并整体回滚；需要重跑时先执行 `03_rollback.sql`，回到 10,911 行后再跑一次。
