@@ -27,6 +27,7 @@ export const supabase = isSupabaseConfigured
 export const TABLES = {
   USERS: 'profiles',
   VOLUNTEER_PLANS: 'volunteer_plans',
-  ADMISSION_SCORES: 'admission_scores',
+  // 投档线读取切到带 uid 的视图；视图暴露 id 与原业务列，查询形态保持不变。
+  ADMISSION_SCORES: 'v_admission_scores_with_uid',
   SUBJECT_REQUIREMENTS: 'subject_requirements',
 } as const;
