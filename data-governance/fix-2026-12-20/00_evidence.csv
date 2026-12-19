@@ -1,0 +1,13 @@
+﻿source,url,fetched_at,school,year,group,subject_requirement,score_source,score_db,verdict,note
+海南省考试局 2023 本科普通批投档线,https://ea.hainan.gov.cn/ywdt/ptgkyjszsb/202307/t20230722_3460014.html,2026-12-20,北京大学,2023,(03),4,848,4,一致（官方=库内本科普通批）,旧码行 subject=54，与官方 4 冲突
+海南省考试局 2023 本科普通批投档线,https://ea.hainan.gov.cn/ywdt/ptgkyjszsb/202307/t20230722_3460014.html,2026-12-20,华北电力大学(北京),2023,(04),5,660,5,一致,旧码行 subject=8，与官方 5 冲突
+海南省考试局 2023 本科普通批投档线,https://ea.hainan.gov.cn/ywdt/ptgkyjszsb/202307/t20230722_3460014.html,2026-12-20,华北电力大学(北京),2023,(02),000,664,000,一致,旧码行 subject=4，与官方 000 冲突
+海南省考试局 2023 本科普通批投档线,https://ea.hainan.gov.cn/ywdt/ptgkyjszsb/202307/t20230722_3460014.html,2026-12-20,华北电力大学(保定),2023,(02),5,645,5,一致,旧码行 subject=54，与官方 5 冲突
+海南省考试局 2023 本科普通批投档线,https://ea.hainan.gov.cn/ywdt/ptgkyjszsb/202307/t20230722_3460014.html,2026-12-20,清华大学,2023,(04),4,846,4,一致,旧码行 subject=54，与官方 4 冲突
+海南省考试局 2025 本科普通批投档线,https://ea.hainan.gov.cn/ywdt/ptgkyjszsb/202507/t20250722_3901088.html,2026-12-20,大连理工大学,2025,(02),54,745,745,一致（主校区）,—
+海南省考试局 2025 本科普通批投档线,https://ea.hainan.gov.cn/ywdt/ptgkyjszsb/202507/t20250722_3901088.html,2026-12-20,大连理工大学(盘锦校区),2025,(02),54,673,673,一致（盘锦校区独立组）,与主校区(02)同组号但不同院校组，库内为两行
+海南省考试局 2025 本科普通批投档线,https://ea.hainan.gov.cn/ywdt/ptgkyjszsb/202507/t20250722_3901088.html,2026-12-20,华北电力大学(北京),2025,(04),8,671,671,一致,三年历史 660/664/671 均在库
+掌上高考 专业组分数线 API,https://api.zjzw.cn/web/api/?local_province_id=46&school_id=138&year=2025&uri=apidata/api/gk/score/province,2026-12-20,大连理工大学,2025,(02),54,745,745,一致,—
+掌上高考 专业组分数线 API,https://api.zjzw.cn/web/api/?local_province_id=46&school_id=3122&year=2025&uri=apidata/api/gk/score/province,2026-12-20,大连理工大学(盘锦校区),2025,(02),54,673,673,一致,—
+掌上高考 专业组分数线 API,https://api.zjzw.cn/web/api/?local_province_id=46&school_id=831&year=2024&uri=apidata/api/gk/score/province,2026-12-20,华北电力大学(北京),2024,(04),8,664,664,一致,—
+掌上高考 专业组分数线 API,https://api.zjzw.cn/web/api/?local_province_id=46&school_id=831&year=2023&uri=apidata/api/gk/score/province,2026-12-20,华北电力大学(北京),2023,(04),5,660,5,一致,—
