@@ -25,12 +25,20 @@ export interface SchoolScore {
   score2025: number | null;
   score2024: number | null;
   score2023: number | null;
-  groupNumber?: string | null;   // 院校专业组序号，如 (02)
+  groupNumber?: string | null;   // 院校专业组序号（纯数字，如 2；展示名仍保留 (02)）
   planCount?: number | null;     // 最近一年招生计划数
   /** v7 稳定组 uid（由数据层下发；旧静态数据没有该字段） */
   groupUid?: string | null;
   /** v7 uid 状态：锚定 / 年度域；缺失时影子按 skipped 处理 */
   uidStatus?: 'anchored' | 'annual_domain' | null;
+  /** 数据来源：只有 official 可进入组级方案；其余三类已被加载层隔离 */
+  sourceKind?: 'official' | 'legacy_short' | 'hl_placeholder' | 'nonstandard' | null;
+  /** 历史年份整体匹配状态：严格键 / 1:1 重排 / 部分未匹配 / 无历史可用 */
+  matchStatus?: 'exact' | 'rebound' | 'partial' | 'unavailable' | null;
+  /** 该组身份锚定的年份（正常为最新展示年；R4' 校年回退时为历史年） */
+  refYear?: number | null;
+  /** 逐年匹配结果，用于区分「源数据无记录」与「匹配失败」 */
+  matchStatusByYear?: Partial<Record<number, 'exact' | 'rebound' | 'match_failed' | 'source_missing'>>;
 }
 
 // 专业推荐信息
