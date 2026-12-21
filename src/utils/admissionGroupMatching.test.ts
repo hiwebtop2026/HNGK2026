@@ -100,12 +100,12 @@ const NCEPU_ROWS: Row[] = [
 
 // 哈工程：730 分投产后导出里同一院校进了 4 个专业组（04–07），且都只有 2026 一年数据。
 // 2026 投档线取自该导出（722/730/720/717）；组代码未在导出中提供，
-// 这里用 HL2026-04…07 作为夹具唯一键，不代表真实 group_code。
+// 这里用 202604…202607 作为夹具唯一键，不代表真实 group_code。
 const HARBIN_ROWS: Row[] = [
-  row(2026, 'HL2026-04', '哈尔滨工程大学(04)', '哈尔滨工程大学', '(04)', 722),
-  row(2026, 'HL2026-05', '哈尔滨工程大学(05)', '哈尔滨工程大学', '(05)', 730),
-  row(2026, 'HL2026-06', '哈尔滨工程大学(06)', '哈尔滨工程大学', '(06)', 720),
-  row(2026, 'HL2026-07', '哈尔滨工程大学(07)', '哈尔滨工程大学', '(07)', 717),
+  row(2026, '202604', '哈尔滨工程大学(04)', '哈尔滨工程大学', '(04)', 722),
+  row(2026, '202605', '哈尔滨工程大学(05)', '哈尔滨工程大学', '(05)', 730),
+  row(2026, '202606', '哈尔滨工程大学(06)', '哈尔滨工程大学', '(06)', 720),
+  row(2026, '202607', '哈尔滨工程大学(07)', '哈尔滨工程大学', '(07)', 717),
 ];
 
 const ALL_ROWS = [...DALIAN_ROWS, ...NCEPU_ROWS, ...HARBIN_ROWS];
@@ -122,6 +122,9 @@ const findGroup = (
     score2026?: number | null;
     missingYears?: number[];
     missingYearReasons?: Record<number, string>;
+    sourceKind?: string | null;
+    matchStatus?: string | null;
+    refYear?: number | null;
   }>,
   name: string
 ) => groups.find(g => g.name === name);
@@ -246,7 +249,8 @@ describe('P0：缓存键版本化（上线后不得继续返回修复前聚合�
 
     expect(main.score2025).toBe(745);
     expect(localStorage.getItem(legacyKey)).toBeNull();
-    expect(localStorage.getItem('gaokao_cache:loadSchoolData:v2:["海南"]')).not.toBeNull();
+    expect(localStorage.getItem('gaokao_cache:loadSchoolData:v2:["海南"]')).toBeNull();
+    expect(localStorage.getItem('gaokao_cache:loadSchoolData:v3:["海南"]')).not.toBeNull();
   });
 });
 
@@ -266,31 +270,32 @@ describe('四年覆盖率（2023–2026）验收项', () => {
     const groups = await loadSchoolDataFromSupabase('海南');
     const coverage = getYearCoverage(groups);
 
-    // 盘锦 (01) 在 2026 的组号是 (01)，历史 2023 缺失 → 至少有一条不完整
     expect(coverage.total).toBe(groups.length);
     expect(coverage.full).toBeGreaterThan(0);
-    // 盘锦 (02) 只有 2024–2026；2023 年该校区只有 (01) 组 → 组号不匹配
-    const panjin02 = coverage.incomplete.find(item => item.name === '大连理工大学(盘锦校区)(02)');
-    expect(panjin02).toBeDefined();
-    expect(panjin02!.missingYears).toEqual([2023]);
-    expect(panjin02!.reasons[2023]).toBe('该校区当年无此专业组（组号不匹配）');
+    // 盘锦 (02) 2023 年只有 (01) 组，按「同校区 + 同选科 1:1」认领为 670，
+    // 因此四年齐全，不再以「组号不匹配」丢历史。
+    const panjin02 = findGroup(groups, '大连理工大学(盘锦校区)(02)')!;
+    expect(panjin02.score2023).toBe(670);
+    expect(panjin02.matchStatus).toBe('rebound');
+    expect(panjin02.missingYears).toEqual([]);
+    expect(coverage.incomplete.find(item => item.name === '大连理工大学(盘锦校区)(02)')).toBeUndefined();
   });
 
-  it('缺年原因可区分「组号不匹配」与「校区不匹配」', async () => {
+  it('缺年原因可区分「同选科候选被占用」与「校区不匹配」', async () => {
     h.getByProvinceAndYear.mockImplementation(async (_province: string, year: number) => {
       if (year === 2026) {
         return [
-          row(2026, 'A005', '甲大学(北京)(05)', '甲大学(北京)', '(05)', 690),
-          row(2026, 'A006', '甲大学(北京)(06)', '甲大学(北京)', '(06)', 680),
+          row(2026, '000105', '甲大学(北京)(05)', '甲大学(北京)', '(05)', 690),
+          row(2026, '000106', '甲大学(北京)(06)', '甲大学(北京)', '(06)', 680),
         ];
       }
       if (year === 2025) {
-        // 北京校区当年有数据，但没有 05 组 → 组号不匹配
-        return [row(2025, 'A003', '甲大学(北京)(03)', '甲大学(北京)', '(03)', 695)];
+        // 北京校区当年只有 03 组：05 组按 1:1 认领，06 组只能标记“已被占用”
+        return [row(2025, '000103', '甲大学(北京)(03)', '甲大学(北京)', '(03)', 695)];
       }
       if (year === 2024) {
         // 2024 只有保定校区上报 → 北京校区各组属于“校区不匹配”
-        return [row(2024, 'B006', '甲大学(保定)(06)', '甲大学', '(06)', 655)];
+        return [row(2024, '000206', '甲大学(保定)(06)', '甲大学', '(06)', 655)];
       }
       return [];
     });
@@ -299,7 +304,10 @@ describe('四年覆盖率（2023–2026）验收项', () => {
     const group05 = findGroup(groups, '甲大学(北京)(05)')!;
     const group06 = findGroup(groups, '甲大学(北京)(06)')!;
 
-    expect(group05.missingYearReasons?.[2025]).toBe('该校区当年无此专业组（组号不匹配）');
+    expect(group05.score2025).toBe(695);
+    expect(group05.matchStatus).toBe('rebound');
+    expect(group06.score2025).toBeNull();
+    expect(group06.missingYearReasons?.[2025]).toBe('匹配失败：同选科候选已被其他组 1:1 占用');
     expect(group06.missingYearReasons?.[2024]).toBe('同年该院校以其他校区/校名上报（校区不匹配）');
     expect(group05.missingYearReasons?.[2023]).toBe('源数据无该年记录');
   });
@@ -327,7 +335,7 @@ describe('真实哈工程 4 组夹具（单年数据、同校多组）', () => {
     const groups = await loadSchoolDataFromSupabase('海南');
     const harbin = groups.filter(g => g.schoolName === '哈尔滨工程大学');
 
-    expect(harbin.map(g => g.groupNumber).sort()).toEqual(['(04)', '(05)', '(06)', '(07)']);
+    expect(harbin.map(g => g.groupNumber).sort()).toEqual(['4', '5', '6', '7']);
     expect(harbin.map(g => g.score2026).sort((a, b) => (b ?? 0) - (a ?? 0))).toEqual([730, 722, 720, 717]);
 
     for (const group of harbin) {

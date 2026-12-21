@@ -18,6 +18,13 @@ export interface AdmissionScore {
   province: string;
   created_at: string;
   updated_at: string;
+  /**
+   * v7 稳定组 uid（由数据层映射表下发）。
+   * 列不存在时为 undefined；只有 uid_status='anchored' 且唯一命中时才用于跨年身份，
+   * 缺失时按严格键 + 1:1 候选匹配，不由 group_code 反推。
+   */
+  group_uid?: string | null;
+  uid_status?: 'anchored' | 'annual_domain' | null;
 }
 
 export interface SubjectRequirement {

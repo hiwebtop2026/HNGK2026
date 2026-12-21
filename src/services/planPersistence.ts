@@ -19,9 +19,10 @@ export const PLAN_STORAGE_KEY = 'hngk:plan:v1';
 /** 当前快照结构版本；读取时版本不一致直接丢弃 */
 // v2：方案结果新增 campusName / batchType / subjectRequirement / dataYears /
 // missingYears / missingYearReasons / planIssues（导出复核与四年覆盖率所需）。
-// v1 快照缺少这些字段，恢复后无法复核，且可能携带修复前的串组聚合结果，
-// 因此必须在读取阶段按 version_mismatch 丢弃，禁止恢复后导出。
-export const PLAN_SCHEMA_VERSION = 2;
+// v3：再新增 sourceKind / matchStatus / refYear（源头隔离与按年 1:1 匹配口径）。
+// v2 及更早快照携带修复前的宽松键错绑历史（group_code 跨年直连），
+// 且缺少来源/匹配状态，恢复后无法复核，必须在读取阶段判为 version_mismatch。
+export const PLAN_SCHEMA_VERSION = 3;
 
 /** 快照有效期：7 天 */
 export const PLAN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -122,10 +123,22 @@ function createPlanId(): string {
   return `plan-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** v2 结果条目必须携带的字段（导出复核与四年覆盖率依赖，缺一不可） */
+/** v3 结果条目必须携带的字段（导出复核与四年覆盖率依赖，缺一不可） */
 function isVolunteerResultShape(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
   const result = value as Record<string, unknown>;
+  const validSourceKind =
+    result.sourceKind === null
+    || result.sourceKind === 'official'
+    || result.sourceKind === 'legacy_short'
+    || result.sourceKind === 'hl_placeholder'
+    || result.sourceKind === 'nonstandard';
+  const validMatchStatus =
+    result.matchStatus === null
+    || result.matchStatus === 'exact'
+    || result.matchStatus === 'rebound'
+    || result.matchStatus === 'partial'
+    || result.matchStatus === 'unavailable';
   return (
     typeof result.index === 'number' &&
     (result.tier === '冲' || result.tier === '稳' || result.tier === '保') &&
@@ -141,7 +154,10 @@ function isVolunteerResultShape(value: unknown): boolean {
     result.missingYears.every(year => typeof year === 'number') &&
     Boolean(result.missingYearReasons) &&
     typeof result.missingYearReasons === 'object' &&
-    Array.isArray(result.planIssues)
+    Array.isArray(result.planIssues) &&
+    validSourceKind &&
+    validMatchStatus &&
+    (result.refYear === null || typeof result.refYear === 'number')
   );
 }
 

@@ -16,10 +16,10 @@ import { cacheService } from '../services/cacheService';
 const makeRow = (year: number, overrides: Record<string, unknown> = {}) => ({
   id: `${year}-1`,
   year,
-  group_code: 'HL00101',
+  group_code: '001101',
   group_name: '测试大学(01)',
   school_name: '测试大学',
-  school_code: 'HL001',
+  school_code: '0011',
   group_number: '01',
   subject_requirement: '54',
   score: 600 + (year - 2023),
@@ -52,10 +52,10 @@ describe('loadSchoolDataFromSupabase', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
-      code: 'HL00101',
+      code: '001101',
       name: '测试大学(01)',
       province: '海南',
-      groupNumber: '01',
+      groupNumber: '1',
       score2023: 600,
       score2024: 601,
       score2025: 602,
@@ -103,7 +103,7 @@ describe('loadSchoolDataFromSupabase', () => {
     // 逐年数据都进入结果，说明下游过滤确实按 canonical 值放行，而不只是归一函数返回值正确
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
-      code: 'HL00101',
+      code: '001101',
       name: '测试大学(01)',
       score2023: 600,
       score2024: 601,
@@ -139,11 +139,11 @@ describe('loadSchoolDataFromSupabase', () => {
     h.getByProvinceAndYear.mockImplementation(async (_province: string, year: number) => {
       if (year !== 2025) return [];
       return [
-        makeRow(year, { group_code: 'HL00101' }),
-        makeRow(year, { group_code: 'HL00201', group_number: '02', group_name: '测试大学(02)', school_name: '测试大学' }),
-        makeRow(year, { group_code: 'HL00301', group_number: '03', batch_type: '本科提前批' }),
-        makeRow(year, { group_code: 'HL00401', group_number: '04', batch_type: '本科提前批' }),
-        makeRow(year, { group_code: 'HL00501', group_number: '05', batch_type: '本科提前批' }),
+        makeRow(year, { group_code: '001101' }),
+        makeRow(year, { group_code: '002101', group_number: '02', group_name: '测试大学(02)', school_name: '测试大学' }),
+        makeRow(year, { group_code: '003101', group_number: '03', batch_type: '本科提前批' }),
+        makeRow(year, { group_code: '004101', group_number: '04', batch_type: '本科提前批' }),
+        makeRow(year, { group_code: '005101', group_number: '05', batch_type: '本科提前批' }),
       ];
     });
 
