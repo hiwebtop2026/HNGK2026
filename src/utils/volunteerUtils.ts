@@ -57,6 +57,12 @@ export interface VolunteerResult {
   missingYears: number[];
   /** 每个缺失年份的原因（源数据无记录 / 组号不匹配 / 校区不匹配） */
   missingYearReasons: Record<number, string>;
+  /** 数据来源：R0 隔离后只有 official 会进入方案，其余值一旦出现即为错误 */
+  sourceKind: 'official' | 'legacy_short' | 'hl_placeholder' | 'nonstandard' | null;
+  /** 历史年份整体匹配状态：严格键 / 1:1 重排 / 部分未匹配 / 无历史可用 */
+  matchStatus: 'exact' | 'rebound' | 'partial' | 'unavailable' | null;
+  /** 该组身份锚定年份：正常为最新展示年；校年回退（如 2026 无组）时为历史年 */
+  refYear: number | null;
   /** 生成期方案级约束告警（同一次生成的所有志愿共享同一份） */
   planIssues: string[];
   website: string | null;
@@ -1212,6 +1218,9 @@ export async function filterSchoolsWithMajors(
       dataYears: getDataYears(s),
       missingYears: s.missingYears ?? [],
       missingYearReasons: s.missingYearReasons ?? {},
+      sourceKind: s.sourceKind ?? null,
+      matchStatus: s.matchStatus ?? null,
+      refYear: s.refYear ?? null,
       planIssues,
       website: getUniversityWebsite(s.name),
       subject: s.subject,
@@ -1645,7 +1654,24 @@ export const PLAN_EXPORT_HEADERS = [
   '2024投档线（院校最低分）', '2023投档线（院校最低分）',
   '数据年份', '数据年数', '缺失年份', '缺失原因', '考生位次', '院校投档位次', '位次差',
   '推荐专业（专业最低分口径）', '推荐理由', '警告信息',
+  // 数据来源与匹配口径：让外部能复核“这条历史分是怎么接上的”，
+  // 而不是把 1:1 重排绑定当成同组直连。数据源缺失时写「不可用」。
+  '数据来源', '匹配状态', '参考年份',
 ] as const;
+
+const SOURCE_KIND_LABELS: Record<string, string> = {
+  official: '官方组级线',
+  legacy_short: '旧短码（已隔离）',
+  hl_placeholder: 'HL占位（已隔离）',
+  nonstandard: '非标准组号（已隔离）',
+};
+
+const MATCH_STATUS_LABELS: Record<string, string> = {
+  exact: '严格键匹配',
+  rebound: '1:1 重排绑定',
+  partial: '部分年份未匹配',
+  unavailable: '无历史可用',
+};
 
 /**
  * 组装单条志愿的导出行（与 PLAN_EXPORT_HEADERS 一一对应）。
@@ -1710,6 +1736,9 @@ export function buildPlanExportRow(v: VolunteerResult): Array<string | number> {
     majorsText,
     v.reason,
     warningsText,
+    v.sourceKind ? SOURCE_KIND_LABELS[v.sourceKind] ?? v.sourceKind : '不可用',
+    v.matchStatus ? MATCH_STATUS_LABELS[v.matchStatus] ?? v.matchStatus : '不可用',
+    typeof v.refYear === 'number' && v.refYear > 0 ? `${v.refYear}年` : '不可用',
   ];
 }
 
@@ -1805,6 +1834,17 @@ export function validatePlanForExport(
     }
   });
 
+  // ①' R0 源头隔离断言：HL 占位 / 旧短码 / 非标准组号不得进入组级方案。
+  // 一旦出现说明加载层的隔离被绕过，必须拒绝导出而不是把脏源当历史分。
+  volunteers.forEach(v => {
+    if (v.sourceKind && v.sourceKind !== 'official') {
+      errors.push(
+        `第 ${v.index} 条志愿（${v.name}）来源为「${SOURCE_KIND_LABELS[v.sourceKind] ?? v.sourceKind}」，` +
+        `不得进入组级方案`
+      );
+    }
+  });
+
   // ② 档位单调：整份方案必须按 冲 → 稳 → 保 排列，不能回跳
   for (let i = 1; i < total; i++) {
     if (TIER_RANK[volunteers[i].tier] < TIER_RANK[volunteers[i - 1].tier]) {
@@ -1896,6 +1936,19 @@ export function validatePlanForExport(
     warnings.push(
       `每校专业组上限 ${PLAN_CONSTRAINTS.maxGroupsPerSchool} 被突破：` +
       offenders.map(([name, n]) => `${name}=${n}组`).join('、')
+    );
+  }
+
+  // 校年回退（R4'）：参考年份早于方案最新年的志愿必须显式标注，
+  // 避免把 2025 年的组级线当成 2026 年的最新数据。
+  const latestRefYear = volunteers.reduce((max, v) => Math.max(max, v.refYear ?? 0), 0);
+  const olderRefVolunteers = volunteers.filter(
+    v => typeof v.refYear === 'number' && v.refYear > 0 && v.refYear < latestRefYear
+  );
+  if (olderRefVolunteers.length > 0) {
+    warnings.push(
+      `参考年份回退：${olderRefVolunteers.map(v => `${v.name}（${v.refYear} 年）`).join('、')} ` +
+      `在 ${latestRefYear} 年无组级投档线，按历史年展示`
     );
   }
   warnings.push(...crossTierOverlaps.map(text => `档位与等效线交叠（仅告警）：${text}`));
